@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { canEditArticle, canViewArticle, isArticleAdmin, type ArticleViewer } from '@/lib/articles/access';
 import { readDraftMeta, updateDraftMeta, withMeta, type DraftMeta } from '@/lib/articles/draft-meta';
+import { refreshPublicArticlePages } from '@/lib/articles/refresh-public';
 
 // Force dynamic rendering to prevent static generation issues
 export const dynamic = 'force-dynamic';
@@ -46,9 +47,10 @@ function publication(data: any, current: { published: boolean; publishedAt: Date
 }
 
 /** Saves the article and its review status, and returns the article as the dashboard expects it. */
-async function save(id: string, update: Prisma.ArticleUpdateInput, metaChange: Partial<DraftMeta> | null, current: { createdById: string | null; submittedAt: string | null }) {
+async function save(id: string, update: Prisma.ArticleUpdateInput, metaChange: Partial<DraftMeta> | null, current: { slug: string; createdById: string | null; submittedAt: string | null }) {
   const article = await prisma.article.update({ where: { id }, data: update });
   if (metaChange) await updateDraftMeta(id, metaChange);
+  refreshPublicArticlePages(current.slug, article.slug);
   return { ...article, createdById: current.createdById, submittedAt: current.submittedAt, ...(metaChange ?? {}) };
 }
 
@@ -139,6 +141,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     }
     await prisma.article.delete({ where: { id: params.id } });
     await updateDraftMeta(params.id, null);
+    refreshPublicArticlePages(current.slug);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting article:', error);

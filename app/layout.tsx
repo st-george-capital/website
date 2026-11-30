@@ -3,6 +3,9 @@ import { Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 
+// Production reads the database over HTTP (Prisma Postgres). Never let Next.js cache those reads, or pages show old data.
+export const fetchCache = "force-no-store";
+
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { articleVisibilityWhere, isArticleAdmin, isArticleMember, type ArticleViewer } from '@/lib/articles/access';
 import { ownedArticleIds, readDraftMeta, updateDraftMeta, withMeta } from '@/lib/articles/draft-meta';
+import { refreshPublicArticlePages } from '@/lib/articles/refresh-public';
 
 // Force dynamic rendering and Node.js runtime to prevent static generation issues
 export const dynamic = 'force-dynamic';
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
     });
     const meta = { createdById: viewer.userId, submittedAt: !publish && data.submit ? new Date().toISOString() : null };
     await updateDraftMeta(article.id, meta);
+    refreshPublicArticlePages(article.slug);
 
     return NextResponse.json({ ...article, ...meta }, { status: 201 });
   } catch (error: any) {
