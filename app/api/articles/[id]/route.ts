@@ -1,108 +1,130 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/auth';
+import { getSession } from '@/lib/auth';
+import { canEditArticle, canViewArticle, isArticleAdmin, type ArticleViewer } from '@/lib/articles/access';
 
 // Force dynamic rendering to prevent static generation issues
 export const dynamic = 'force-dynamic';
 
-// GET /api/articles/[id] - Get single article
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+type Params = { params: { id: string } };
+
+async function getViewer(): Promise<ArticleViewer | null> {
+  const session = await getSession();
+  return session?.user?.id ? { userId: session.user.id, role: session.user.role } : null;
+}
+
+const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const notFound = () => NextResponse.json({ error: 'Article not found' }, { status: 404 });
+
+function saveError(error: any, action: string) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    return NextResponse.json({ error: 'Another article already uses this URL slug. Change the slug and try again.' }, { status: 409 });
+  }
+  console.error(`Error ${action} article:`, error);
+  return NextResponse.json({ error: `Failed to ${action} article` }, { status: 500 });
+}
+
+/** Publication fields only an admin may set. Publishing keeps an existing date, or uses the chosen or current date. */
+function publication(data: any, current: { published: boolean; publishedAt: Date | null }) {
+  const out: Prisma.ArticleUpdateInput = {};
+  if (typeof data.featured === 'boolean') out.featured = data.featured;
+  if (typeof data.published === 'boolean') {
+    out.published = data.published;
+    out.publishedAt = data.published
+      ? (data.publishedAt ? new Date(data.publishedAt) : current.published && current.publishedAt ? current.publishedAt : new Date())
+      : null;
+    if (data.published) out.submittedAt = null;
+  }
+  return out;
+}
+
+// GET /api/articles/[id] - drafts are visible only to their author and admins (404 for everyone else)
+export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    // Prevent execution during build time
-    if (typeof window === 'undefined' && !req) {
-      return NextResponse.json({ error: 'Build time' }, { status: 500 });
-    }
-
-    const article = await prisma.article.findUnique({
-      where: { id: params.id },
-    });
-
-    if (!article) {
-      return NextResponse.json(
-        { error: 'Article not found' },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json(article);
+    const viewer = await getViewer();
+    const article = await prisma.article.findUnique({ where: { id: params.id } });
+    if (!article || !canViewArticle(article, viewer)) return notFound();
+    return NextResponse.json({ ...article, canEdit: canEditArticle(article, viewer) });
   } catch (error) {
     console.error('Error fetching article:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch article' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch article' }, { status: 500 });
   }
 }
 
-// PUT /api/articles/[id] - Update article (admin only)
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+// PUT /api/articles/[id] - full edit. Members edit their own unpublished drafts; admins edit anything and publish.
+export async function PUT(req: NextRequest, { params }: Params) {
   try {
-    // Prevent execution during build time
-    if (typeof window === 'undefined' && !req) {
-      return NextResponse.json({ error: 'Build time' }, { status: 500 });
+    const viewer = await getViewer();
+    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    if (!current || !canViewArticle(current, viewer)) return notFound();
+    if (!canEditArticle(current, viewer)) {
+      return NextResponse.json({ error: 'Only admins can edit a published article.' }, { status: 403 });
     }
-
-    await requireAdmin();
-
     const data = await req.json();
-    
-    const article = await prisma.article.update({
-      where: { id: params.id },
-      data: {
-        title: data.title,
-        slug: data.slug,
-        excerpt: data.excerpt,
-        content: data.content,
-        coverImage: data.coverImage,
-        author: data.author,
-        division: data.division,
-        tags: data.tags,
-        featured: data.featured,
-        published: data.published,
-        publishedAt: data.published ? (data.publishedAt || new Date()) : null,
-      },
-    });
+    const update: Prisma.ArticleUpdateInput = {
+      title: data.title,
+      slug: data.slug ? slugify(data.slug) : undefined,
+      excerpt: data.excerpt,
+      content: data.content,
+      coverImage: data.coverImage || null,
+      author: data.author,
+      division: data.division,
+      tags: data.tags,
+    };
+    if (typeof data.submit === 'boolean' && !current.published) update.submittedAt = data.submit ? new Date() : null;
+    if (isArticleAdmin(viewer)) Object.assign(update, publication(data, current));
 
+    const article = await prisma.article.update({ where: { id: params.id }, data: update });
     return NextResponse.json(article);
   } catch (error: any) {
-    console.error('Error updating article:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to update article' },
-      { status: error.message === 'Unauthorized: Admin access required' ? 403 : 500 }
-    );
+    return saveError(error, 'update');
   }
 }
 
-// DELETE /api/articles/[id] - Delete article (admin only)
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+// PATCH /api/articles/[id] - quick actions: admins publish, unpublish or feature; authors submit or withdraw a draft.
+export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    // Prevent execution during build time
-    if (typeof window === 'undefined' && !req) {
-      return NextResponse.json({ error: 'Build time' }, { status: 500 });
+    const viewer = await getViewer();
+    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    if (!current || !canViewArticle(current, viewer)) return notFound();
+    const data = await req.json();
+
+    const update: Prisma.ArticleUpdateInput = {};
+    if (typeof data.submit === 'boolean') {
+      if (!canEditArticle(current, viewer) || current.published) {
+        return NextResponse.json({ error: 'This article cannot be submitted.' }, { status: 403 });
+      }
+      update.submittedAt = data.submit ? new Date() : null;
     }
+    if (typeof data.published === 'boolean' || typeof data.featured === 'boolean') {
+      if (!isArticleAdmin(viewer)) {
+        return NextResponse.json({ error: 'Only admins can publish or feature articles.' }, { status: 403 });
+      }
+      Object.assign(update, publication(data, current));
+    }
+    if (!Object.keys(update).length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
-    await requireAdmin();
-
-    await prisma.article.delete({
-      where: { id: params.id },
-    });
-
-    return NextResponse.json({ success: true });
+    const article = await prisma.article.update({ where: { id: params.id }, data: update });
+    return NextResponse.json(article);
   } catch (error: any) {
-    console.error('Error deleting article:', error);
-    return NextResponse.json(
-      { error: error.message || 'Failed to delete article' },
-      { status: error.message === 'Unauthorized: Admin access required' ? 403 : 500 }
-    );
+    return saveError(error, 'update');
   }
 }
 
+// DELETE /api/articles/[id] - admins delete anything; authors delete their own unpublished drafts
+export async function DELETE(_req: NextRequest, { params }: Params) {
+  try {
+    const viewer = await getViewer();
+    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    if (!current || !canViewArticle(current, viewer)) return notFound();
+    if (!canEditArticle(current, viewer)) {
+      return NextResponse.json({ error: 'Only admins can delete a published article.' }, { status: 403 });
+    }
+    await prisma.article.delete({ where: { id: params.id } });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error('Error deleting article:', error);
+    return NextResponse.json({ error: 'Failed to delete article' }, { status: 500 });
+  }
+}

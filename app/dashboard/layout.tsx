@@ -324,7 +324,7 @@ export default function DashboardLayout({
                   (item) =>
                     (!item.adminOnly || session.user.role === "admin") &&
                     (!item.userMinRole ||
-                      ["user", "admin"].includes(session.user.role)),
+                      ["user", "editor", "admin"].includes(session.user.role)),
                 );
               if (!items.length) return null;
               return (
