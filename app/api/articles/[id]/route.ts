@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { canEditArticle, canViewArticle, isArticleAdmin, type ArticleViewer } from '@/lib/articles/access';
+import { readDraftMeta, updateDraftMeta, withMeta, type DraftMeta } from '@/lib/articles/draft-meta';
 
 // Force dynamic rendering to prevent static generation issues
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,12 @@ type Params = { params: { id: string } };
 async function getViewer(): Promise<ArticleViewer | null> {
   const session = await getSession();
   return session?.user?.id ? { userId: session.user.id, role: session.user.role } : null;
+}
+
+/** The article with its draft author and review status, or null if it does not exist. */
+async function load(id: string) {
+  const article = await prisma.article.findUnique({ where: { id } });
+  return article ? withMeta(article, await readDraftMeta()) : null;
 }
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -34,16 +41,22 @@ function publication(data: any, current: { published: boolean; publishedAt: Date
     out.publishedAt = data.published
       ? (data.publishedAt ? new Date(data.publishedAt) : current.published && current.publishedAt ? current.publishedAt : new Date())
       : null;
-    if (data.published) out.submittedAt = null;
   }
   return out;
+}
+
+/** Saves the article and its review status, and returns the article as the dashboard expects it. */
+async function save(id: string, update: Prisma.ArticleUpdateInput, metaChange: Partial<DraftMeta> | null, current: { createdById: string | null; submittedAt: string | null }) {
+  const article = await prisma.article.update({ where: { id }, data: update });
+  if (metaChange) await updateDraftMeta(id, metaChange);
+  return { ...article, createdById: current.createdById, submittedAt: current.submittedAt, ...(metaChange ?? {}) };
 }
 
 // GET /api/articles/[id] - drafts are visible only to their author and admins (404 for everyone else)
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
     const viewer = await getViewer();
-    const article = await prisma.article.findUnique({ where: { id: params.id } });
+    const article = await load(params.id);
     if (!article || !canViewArticle(article, viewer)) return notFound();
     return NextResponse.json({ ...article, canEdit: canEditArticle(article, viewer) });
   } catch (error) {
@@ -56,7 +69,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function PUT(req: NextRequest, { params }: Params) {
   try {
     const viewer = await getViewer();
-    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    const current = await load(params.id);
     if (!current || !canViewArticle(current, viewer)) return notFound();
     if (!canEditArticle(current, viewer)) {
       return NextResponse.json({ error: 'Only admins can edit a published article.' }, { status: 403 });
@@ -72,11 +85,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
       division: data.division,
       tags: data.tags,
     };
-    if (typeof data.submit === 'boolean' && !current.published) update.submittedAt = data.submit ? new Date() : null;
-    if (isArticleAdmin(viewer)) Object.assign(update, publication(data, current));
-
-    const article = await prisma.article.update({ where: { id: params.id }, data: update });
-    return NextResponse.json(article);
+    let metaChange: Partial<DraftMeta> | null = null;
+    if (typeof data.submit === 'boolean' && !current.published) metaChange = { submittedAt: data.submit ? new Date().toISOString() : null };
+    if (isArticleAdmin(viewer)) {
+      Object.assign(update, publication(data, current));
+      if (data.published === true && current.submittedAt) metaChange = { submittedAt: null };
+    }
+    return NextResponse.json(await save(params.id, update, metaChange, current));
   } catch (error: any) {
     return saveError(error, 'update');
   }
@@ -86,27 +101,28 @@ export async function PUT(req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const viewer = await getViewer();
-    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    const current = await load(params.id);
     if (!current || !canViewArticle(current, viewer)) return notFound();
     const data = await req.json();
 
     const update: Prisma.ArticleUpdateInput = {};
+    let metaChange: Partial<DraftMeta> | null = null;
     if (typeof data.submit === 'boolean') {
       if (!canEditArticle(current, viewer) || current.published) {
         return NextResponse.json({ error: 'This article cannot be submitted.' }, { status: 403 });
       }
-      update.submittedAt = data.submit ? new Date() : null;
+      metaChange = { submittedAt: data.submit ? new Date().toISOString() : null };
     }
     if (typeof data.published === 'boolean' || typeof data.featured === 'boolean') {
       if (!isArticleAdmin(viewer)) {
         return NextResponse.json({ error: 'Only admins can publish or feature articles.' }, { status: 403 });
       }
       Object.assign(update, publication(data, current));
+      if (data.published === true && current.submittedAt) metaChange = { submittedAt: null };
     }
-    if (!Object.keys(update).length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+    if (!Object.keys(update).length && !metaChange) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
-    const article = await prisma.article.update({ where: { id: params.id }, data: update });
-    return NextResponse.json(article);
+    return NextResponse.json(await save(params.id, update, metaChange, current));
   } catch (error: any) {
     return saveError(error, 'update');
   }
@@ -116,12 +132,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
     const viewer = await getViewer();
-    const current = await prisma.article.findUnique({ where: { id: params.id } });
+    const current = await load(params.id);
     if (!current || !canViewArticle(current, viewer)) return notFound();
     if (!canEditArticle(current, viewer)) {
       return NextResponse.json({ error: 'Only admins can delete a published article.' }, { status: 403 });
     }
     await prisma.article.delete({ where: { id: params.id } });
+    await updateDraftMeta(params.id, null);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting article:', error);

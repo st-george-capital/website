@@ -20,10 +20,13 @@ const MEMBER_ROLES = new Set(['user', 'editor', 'admin']);
 export const isArticleAdmin = (viewer: ArticleViewer | null) => viewer?.role === 'admin';
 export const isArticleMember = (viewer: ArticleViewer | null) => !!viewer && MEMBER_ROLES.has(viewer.role ?? '');
 
-/** Which articles a viewer may list: everything for admins, published plus their own drafts for members, published only otherwise. */
-export function articleVisibilityWhere(viewer: ArticleViewer | null): Prisma.ArticleWhereInput {
+/**
+ * Which articles a viewer may list: everything for admins, published plus their own drafts for members,
+ * published only otherwise. ownIds are the articles the viewer wrote (from lib/articles/draft-meta).
+ */
+export function articleVisibilityWhere(viewer: ArticleViewer | null, ownIds: string[] = []): Prisma.ArticleWhereInput {
   if (isArticleAdmin(viewer)) return {};
-  if (viewer && isArticleMember(viewer)) return { OR: [{ published: true }, { createdById: viewer.userId }] };
+  if (viewer && isArticleMember(viewer) && ownIds.length) return { OR: [{ published: true }, { id: { in: ownIds } }] };
   return { published: true };
 }
 

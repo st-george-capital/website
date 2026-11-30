@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const settings = await prisma.settings.findMany();
+    // Keys starting with "internal:" hold app data (e.g. Our Take draft authors) and are never returned here.
+    const settings = await prisma.settings.findMany({ where: { NOT: { key: { startsWith: 'internal:' } } } });
     
     // Convert to key-value object
     const settingsObj: Record<string, string> = {};
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
 
     const data = await request.json();
     const { key, value } = data;
+    if (typeof key !== 'string' || key.startsWith('internal:')) {
+      return NextResponse.json({ error: 'This setting cannot be changed here.' }, { status: 400 });
+    }
 
     const setting = await prisma.settings.upsert({
       where: { key },
