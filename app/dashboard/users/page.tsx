@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/card';
 import { Button } from '@/components/button';
 import { Badge } from '@/components/ui/badge';
+import { PortfolioManagerBadge } from '@/components/portfolio-lab/portfolio-manager-badge';
 import { Users, UserPlus, Edit, Tag, Trash2 } from 'lucide-react';
 
 interface User {
@@ -18,6 +19,7 @@ interface User {
   tags: string[];
   emailVerified: boolean | null;
   createdAt: string;
+  isPortfolioManager?: boolean;
 }
 
 export default function UsersDashboardPage() {
@@ -242,6 +244,7 @@ function UserCard({
             <Badge className={getRoleBadgeColor(user.role)}>
               {user.role}
             </Badge>
+            {user.isPortfolioManager && <PortfolioManagerBadge />}
             {user.emailVerified && (
               <Badge className="bg-green-100 text-green-700">Verified</Badge>
             )}

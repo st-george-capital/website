@@ -30,7 +30,19 @@ export async function GET(req: NextRequest) {
       ],
     });
 
-    return NextResponse.json(users);
+    // Read-only Portfolio Manager marker. The grant itself is managed outside the dashboard.
+    let pmIds = new Set<string>();
+    try {
+      const grants = await prisma.portfolioManagerGrant.findMany({
+        where: { revokedAt: null, scope: 'fund' },
+        select: { userId: true },
+      });
+      pmIds = new Set(grants.map((g) => g.userId));
+    } catch (error) {
+      console.error('Could not read Portfolio Manager grants:', error);
+    }
+
+    return NextResponse.json(users.map((u) => ({ ...u, isPortfolioManager: pmIds.has(u.id) })));
   } catch (error) {
     console.error('Error fetching users:', error);
     return NextResponse.json(

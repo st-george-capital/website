@@ -4,6 +4,10 @@ import { useState } from "react";
 import { ArrowUpRight, Search, Pin } from "lucide-react";
 import { toolCatalog } from "@/lib/tool-catalog";
 import { useWorkspacePins } from "@/components/workspace-pins";
+import { BetaBadge } from "@/components/portfolio-lab/portfolio-manager-badge";
+
+// Portfolio tools share a blue treatment so they stand out from the research tools.
+const PORTFOLIO_TOOLS = new Set(["stock-screen", "portfolio-lab", "regime-allocation"]);
 
 const groups = [
   {
@@ -21,7 +25,7 @@ const groups = [
       "equity-positioning",
     ],
   },
-  { name: "Portfolio construction", ids: ["cvar-optimizer"] },
+  { name: "Portfolio construction", ids: ["stock-screen", "portfolio-lab", "regime-allocation", "cvar-optimizer"] },
   { name: "Learning", ids: ["interview-tool"] },
 ];
 export default function ToolsDashboardPage() {
@@ -78,7 +82,7 @@ export default function ToolsDashboardPage() {
               </div>
               <div className="workspace-tool-grid">
                 {tools.map((t) => (
-                  <article className="workspace-tool-card" key={t.id}>
+                  <article className={`workspace-tool-card${PORTFOLIO_TOOLS.has(t.id) ? " workspace-tool-card--portfolio" : ""}`} key={t.id}>
                     <div className="workspace-tool-card-top">
                       <t.icon size={24} />
                       <button
@@ -92,6 +96,7 @@ export default function ToolsDashboardPage() {
                     <Link href={t.href}>
                       <h3>
                         {t.name}
+                        {t.beta && <BetaBadge className="ml-2" />}
                         <ArrowUpRight size={17} />
                       </h3>
                       <p>{t.description}</p>

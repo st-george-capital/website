@@ -9,24 +9,25 @@ datasource db {
 }
 
 model User {
-  id               String      @id @default(cuid())
-  email            String      @unique
-  passwordHash     String
-  name             String?
-  role             String      @default("visitor")
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
-  emailToken       String?     @unique
-  emailTokenExpiry DateTime?
-  emailVerified    Boolean     @default(false)
-  teamMemberId     String?     @unique
-  tags             String[]    @default([])
-  teamMember       TeamMember? @relation(fields: [teamMemberId], references: [id])
-  tradeWatchlists  TradeWatchlist[]
-  workshopOwned WorkshopProject[] @relation("WorkshopOwner")
-  workshopMemberships WorkshopMember[]
-  workshopUpdates WorkshopUpdate[]
-  workshopMilestones WorkshopMilestone[]
+  id                     String                  @id @default(cuid())
+  email                  String                  @unique
+  passwordHash           String
+  name                   String?
+  role                   String                  @default("visitor")
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  emailToken             String?                 @unique
+  emailTokenExpiry       DateTime?
+  emailVerified          Boolean                 @default(false)
+  teamMemberId           String?                 @unique
+  tags                   String[]                @default([])
+  teamMember             TeamMember?             @relation(fields: [teamMemberId], references: [id])
+  tradeWatchlists        TradeWatchlist[]
+  workshopOwned          WorkshopProject[]       @relation("WorkshopOwner")
+  workshopMemberships    WorkshopMember[]
+  workshopUpdates        WorkshopUpdate[]
+  workshopMilestones     WorkshopMilestone[]
+  portfolioManagerGrants PortfolioManagerGrant[]
 }
 
 model Article {
@@ -101,6 +102,8 @@ model Transaction {
   positionBefore Float    @default(0)
   realizedPnL    Float?
   ticker         String
+  bookedById     String?
+  idempotencyKey String?  @unique
   holding        Holding? @relation(fields: [holdingId], references: [id])
 }
 
@@ -688,7 +691,7 @@ model RegimeLabel {
 
 model LearningCuratedItem {
   id          String   @id @default(cuid())
-  kind        String   // "book" | "newsletter" | "youtube" | "external_course"
+  kind        String // "book" | "newsletter" | "youtube" | "external_course"
   title       String
   url         String
   description String?
@@ -703,17 +706,17 @@ model LearningCuratedItem {
 }
 
 model LearningCourse {
-  id          String           @id @default(cuid())
-  title       String
-  slug        String           @unique
-  summary     String
-  coverImage  String?
-  tags        String           @default("")
-  published   Boolean          @default(false)
-  order       Int              @default(0)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-  lessons     LearningLesson[]
+  id         String           @id @default(cuid())
+  title      String
+  slug       String           @unique
+  summary    String
+  coverImage String?
+  tags       String           @default("")
+  published  Boolean          @default(false)
+  order      Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  lessons    LearningLesson[]
 
   @@index([published, order])
 }
@@ -827,7 +830,7 @@ model AllocationSignal {
   ticker            String
   score             Float
   convictionScore   Float
-  direction         String   // "overweight" | "underweight" | "neutral"
+  direction         String // "overweight" | "underweight" | "neutral"
   regimeLabel       String
   factorAttribution Json
   rank              Int
@@ -861,21 +864,20 @@ model StockScreenResult {
   @@map("stock_screen_results")
 }
 
-
 model TradeIngestRun {
-  id                String   @id @default(cuid())
-  status            String   @default("running")
-  mode              String   @default("incremental")
+  id                String    @id @default(cuid())
+  status            String    @default("running")
+  mode              String    @default("incremental")
   sourceWindowStart DateTime
   sourceWindowEnd   DateTime
-  sourceCountries   String[] @default([])
-  rawRows           Int      @default(0)
-  normalizedRows    Int      @default(0)
-  aggregateRows     Int      @default(0)
-  signalRows        Int      @default(0)
+  sourceCountries   String[]  @default([])
+  rawRows           Int       @default(0)
+  normalizedRows    Int       @default(0)
+  aggregateRows     Int       @default(0)
+  signalRows        Int       @default(0)
   errorMsg          String?
   warnings          Json?
-  startedAt         DateTime @default(now())
+  startedAt         DateTime  @default(now())
   completedAt       DateTime?
 
   @@index([status, startedAt])
@@ -883,31 +885,31 @@ model TradeIngestRun {
 }
 
 model TradeEntity {
-  id                       String           @id @default(cuid())
-  panjivaCompanyId         String?          @unique
-  normalizedName           String
-  legalName                String?
-  country                  String?
-  roles                    String[]         @default([])
-  ciqCompanyId             String?
-  ciqUltimateParentId      String?
-  duns                     String?
-  ultimateParentDuns       String?
-  ein                      String?
-  ultimateParentEin        String?
-  confidence               String           @default("unresolved")
-  createdAt                DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt
-  importerShipments        TradeShipment[]  @relation("TradeImporter")
-  exporterShipments        TradeShipment[]  @relation("TradeExporter")
-  importerParentShipments  TradeShipment[]  @relation("TradeImporterParent")
-  exporterParentShipments  TradeShipment[]  @relation("TradeExporterParent")
-  entityAggregates         TradeWeeklyAggregate[] @relation("TradeAggregateEntity")
-  parentAggregates         TradeWeeklyAggregate[] @relation("TradeAggregateParent")
-  entitySignals            TradeSignal[]    @relation("TradeSignalEntity")
-  parentSignals            TradeSignal[]    @relation("TradeSignalParent")
-  entityWatchlists         TradeWatchlist[] @relation("TradeWatchEntity")
-  parentWatchlists         TradeWatchlist[] @relation("TradeWatchParent")
+  id                      String                 @id @default(cuid())
+  panjivaCompanyId        String?                @unique
+  normalizedName          String
+  legalName               String?
+  country                 String?
+  roles                   String[]               @default([])
+  ciqCompanyId            String?
+  ciqUltimateParentId     String?
+  duns                    String?
+  ultimateParentDuns      String?
+  ein                     String?
+  ultimateParentEin       String?
+  confidence              String                 @default("unresolved")
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  importerShipments       TradeShipment[]        @relation("TradeImporter")
+  exporterShipments       TradeShipment[]        @relation("TradeExporter")
+  importerParentShipments TradeShipment[]        @relation("TradeImporterParent")
+  exporterParentShipments TradeShipment[]        @relation("TradeExporterParent")
+  entityAggregates        TradeWeeklyAggregate[] @relation("TradeAggregateEntity")
+  parentAggregates        TradeWeeklyAggregate[] @relation("TradeAggregateParent")
+  entitySignals           TradeSignal[]          @relation("TradeSignalEntity")
+  parentSignals           TradeSignal[]          @relation("TradeSignalParent")
+  entityWatchlists        TradeWatchlist[]       @relation("TradeWatchEntity")
+  parentWatchlists        TradeWatchlist[]       @relation("TradeWatchParent")
 
   @@index([normalizedName])
   @@index([ciqCompanyId])
@@ -936,39 +938,39 @@ model TradeThemeMap {
 }
 
 model TradeShipment {
-  id                    String       @id @default(cuid())
-  weekStart             DateTime
-  sourceCountry         String
-  direction             String
-  shipmentDate          DateTime
-  arrivalDate           DateTime?
-  departureDate         DateTime?
-  importerEntityId      String?
-  exporterEntityId      String?
+  id                     String       @id @default(cuid())
+  weekStart              DateTime
+  sourceCountry          String
+  direction              String
+  shipmentDate           DateTime
+  arrivalDate            DateTime?
+  departureDate          DateTime?
+  importerEntityId       String?
+  exporterEntityId       String?
   importerParentEntityId String?
   exporterParentEntityId String?
-  originCountry         String?
-  destinationCountry    String?
-  originPort            String?
-  destinationPort       String?
-  transportMode         String?
-  hs6                   String?
-  hs4                   String?
-  productDescription    String?
-  quantity              Float?
-  weightKg              Float?
-  customsValue          Float?
-  valuePerKg            Float?
-  routeKey              String?
-  themeKey              String?
-  sourceTable           String
-  sourceNaturalKey      String       @unique
-  rawSource             Json?
-  createdAt             DateTime     @default(now())
-  importerEntity        TradeEntity? @relation("TradeImporter", fields: [importerEntityId], references: [id])
-  exporterEntity        TradeEntity? @relation("TradeExporter", fields: [exporterEntityId], references: [id])
-  importerParentEntity  TradeEntity? @relation("TradeImporterParent", fields: [importerParentEntityId], references: [id])
-  exporterParentEntity  TradeEntity? @relation("TradeExporterParent", fields: [exporterParentEntityId], references: [id])
+  originCountry          String?
+  destinationCountry     String?
+  originPort             String?
+  destinationPort        String?
+  transportMode          String?
+  hs6                    String?
+  hs4                    String?
+  productDescription     String?
+  quantity               Float?
+  weightKg               Float?
+  customsValue           Float?
+  valuePerKg             Float?
+  routeKey               String?
+  themeKey               String?
+  sourceTable            String
+  sourceNaturalKey       String       @unique
+  rawSource              Json?
+  createdAt              DateTime     @default(now())
+  importerEntity         TradeEntity? @relation("TradeImporter", fields: [importerEntityId], references: [id])
+  exporterEntity         TradeEntity? @relation("TradeExporter", fields: [exporterEntityId], references: [id])
+  importerParentEntity   TradeEntity? @relation("TradeImporterParent", fields: [importerParentEntityId], references: [id])
+  exporterParentEntity   TradeEntity? @relation("TradeExporterParent", fields: [exporterParentEntityId], references: [id])
 
   @@index([shipmentDate])
   @@index([weekStart])
@@ -980,38 +982,38 @@ model TradeShipment {
 }
 
 model TradeWeeklyAggregate {
-  id                     String        @id @default(cuid())
-  weekStart              DateTime
-  sliceKey               String
-  sourceCountry          String
-  direction              String
-  hs6                    String?
-  hs4                    String?
-  routeKey               String?
-  entityId               String?
-  parentEntityId         String?
-  themeMapId             String?
-  themeKey               String?
-  themeLabel             String?
-  shipmentCount          Int           @default(0)
-  totalValue             Float?
-  totalWeightKg          Float?
-  avgValuePerKg          Float?
-  medianValuePerKg       Float?
-  uniqueCounterparties   Int           @default(0)
-  newRelationships       Int           @default(0)
-  lostRelationships      Int           @default(0)
-  supplierConcentration  Float?
-  buyerConcentration     Float?
-  originConcentration    Float?
+  id                       String         @id @default(cuid())
+  weekStart                DateTime
+  sliceKey                 String
+  sourceCountry            String
+  direction                String
+  hs6                      String?
+  hs4                      String?
+  routeKey                 String?
+  entityId                 String?
+  parentEntityId           String?
+  themeMapId               String?
+  themeKey                 String?
+  themeLabel               String?
+  shipmentCount            Int            @default(0)
+  totalValue               Float?
+  totalWeightKg            Float?
+  avgValuePerKg            Float?
+  medianValuePerKg         Float?
+  uniqueCounterparties     Int            @default(0)
+  newRelationships         Int            @default(0)
+  lostRelationships        Int            @default(0)
+  supplierConcentration    Float?
+  buyerConcentration       Float?
+  originConcentration      Float?
   destinationConcentration Float?
-  coverageScore          Float?
-  coverageStatus         String?
-  createdAt              DateTime      @default(now())
-  updatedAt              DateTime      @updatedAt
-  entity                 TradeEntity?  @relation("TradeAggregateEntity", fields: [entityId], references: [id])
-  parentEntity           TradeEntity?  @relation("TradeAggregateParent", fields: [parentEntityId], references: [id])
-  themeMap               TradeThemeMap? @relation(fields: [themeMapId], references: [id])
+  coverageScore            Float?
+  coverageStatus           String?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+  entity                   TradeEntity?   @relation("TradeAggregateEntity", fields: [entityId], references: [id])
+  parentEntity             TradeEntity?   @relation("TradeAggregateParent", fields: [parentEntityId], references: [id])
+  themeMap                 TradeThemeMap? @relation(fields: [themeMapId], references: [id])
 
   @@unique([weekStart, sliceKey])
   @@index([weekStart, shipmentCount])
@@ -1021,41 +1023,41 @@ model TradeWeeklyAggregate {
 }
 
 model TradeSignal {
-  id                    String         @id @default(cuid())
-  signalWeek            DateTime
-  signalType            String
-  status                String         @default("active")
-  severityBucket        String
-  sourceCountry         String?
-  direction             String?
-  hs6                   String?
-  hs4                   String?
-  routeKey              String?
-  entityId              String?
-  parentEntityId        String?
-  themeMapId            String?
-  themeKey              String?
-  themeLabel            String?
-  signalScore           Float
-  rawValue              Float?
-  baselineMedian        Float?
-  baselineRobustZ       Float?
-  shortMomentum         Float?
-  yoyDelta              Float?
-  counterpartyChurn     Float?
-  concentrationDelta    Float?
-  materialityValue      Float?
+  id                     String         @id @default(cuid())
+  signalWeek             DateTime
+  signalType             String
+  status                 String         @default("active")
+  severityBucket         String
+  sourceCountry          String?
+  direction              String?
+  hs6                    String?
+  hs4                    String?
+  routeKey               String?
+  entityId               String?
+  parentEntityId         String?
+  themeMapId             String?
+  themeKey               String?
+  themeLabel             String?
+  signalScore            Float
+  rawValue               Float?
+  baselineMedian         Float?
+  baselineRobustZ        Float?
+  shortMomentum          Float?
+  yoyDelta               Float?
+  counterpartyChurn      Float?
+  concentrationDelta     Float?
+  materialityValue       Float?
   crossSliceConfirmation Float?
-  coverageValidWeeks    Int?
-  coverageStatus        String?
-  explanation           String
-  marketTags            String[]       @default([])
-  detail                Json?
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
-  entity                TradeEntity?   @relation("TradeSignalEntity", fields: [entityId], references: [id])
-  parentEntity          TradeEntity?   @relation("TradeSignalParent", fields: [parentEntityId], references: [id])
-  themeMap              TradeThemeMap? @relation(fields: [themeMapId], references: [id])
+  coverageValidWeeks     Int?
+  coverageStatus         String?
+  explanation            String
+  marketTags             String[]       @default([])
+  detail                 Json?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  entity                 TradeEntity?   @relation("TradeSignalEntity", fields: [entityId], references: [id])
+  parentEntity           TradeEntity?   @relation("TradeSignalParent", fields: [parentEntityId], references: [id])
+  themeMap               TradeThemeMap? @relation(fields: [themeMapId], references: [id])
 
   @@index([signalWeek, signalScore])
   @@index([signalType, signalWeek])
@@ -1091,14 +1093,14 @@ model TradeWatchlist {
 
 model PriceHistory {
   id        String   @id @default(cuid())
-  ticker    String   // Holding.apiTicker || Holding.ticker, or "URTH" for the benchmark proxy
+  ticker    String // Holding.apiTicker || Holding.ticker, or "URTH" for the benchmark proxy
   date      DateTime
   open      Float
   high      Float
   low       Float
   close     Float
   volume    Float?
-  source    String   // "polygon" | "alpha_vantage"
+  source    String // "polygon" | "alpha_vantage"
   createdAt DateTime @default(now())
 
   @@unique([ticker, date])
@@ -1113,9 +1115,9 @@ model FactorExposure {
   growth       Float?
   momentum     Float?
   quality      Float?
-  volatility   Float?   // inverted realized vol: higher score = lower vol = more "low-vol tilt"
+  volatility   Float? // inverted realized vol: higher score = lower vol = more "low-vol tilt"
   size         Float?
-  rawInputs    Json     // raw fundamentals/returns used, for auditability
+  rawInputs    Json // raw fundamentals/returns used, for auditability
   dataComplete Boolean  @default(true)
   createdAt    DateTime @default(now())
 
@@ -1127,9 +1129,9 @@ model OptimizationConstraintSet {
   id                      String   @id @default(cuid())
   name                    String
   isActive                Boolean  @default(true)
-  sectorLimits            Json     // { "Technology": {min: 0, max: 0.30}, ... }
-  regionLimits            Json     // { "US": {min: 0.55, max: 0.60}, ... } — encodes the ~57.5% US target (~12.5pt underweight vs MSCI World's ~70%)
-  factorTilts             Json     // { "quality": {target: 0.3}, "volatility": {target: 0.3}, ... }
+  sectorLimits            Json // { "Technology": {min: 0, max: 0.30}, ... }
+  regionLimits            Json // { "US": {min: 0.55, max: 0.60}, ... } — encodes the ~57.5% US target (~12.5pt underweight vs MSCI World's ~70%)
+  factorTilts             Json // { "quality": {target: 0.3}, "volatility": {target: 0.3}, ... }
   maxSinglePositionWeight Float    @default(0.15)
   turnoverLimit           Float?
   cvarConfidence          Float    @default(0.95)
@@ -1142,25 +1144,25 @@ model OptimizationConstraintSet {
 }
 
 model SavedOptimizationRun {
-  id                String   @id @default(cuid())
+  id                String                    @id @default(cuid())
   constraintSetId   String
   constraintSet     OptimizationConstraintSet @relation(fields: [constraintSetId], references: [id])
-  status            String   @default("completed") // "completed" | "failed" | "infeasible"
-  asOfDate          DateTime @default(now())
-  universe          Json     // tickers + current weights snapshot at run time
-  targetWeights     Json     // { ticker: weight }
+  status            String                    @default("completed") // "completed" | "failed" | "infeasible"
+  asOfDate          DateTime                  @default(now())
+  universe          Json // tickers + current weights snapshot at run time
+  targetWeights     Json // { ticker: weight }
   expectedCVaR      Float
   expectedReturn    Float?
-  benchmarkCVaR     Float?   // URTH CVaR over same scenarios
-  factorExposures   Json     // portfolio-level realized factor tilts vs benchmark
+  benchmarkCVaR     Float? // URTH CVaR over same scenarios
+  factorExposures   Json // portfolio-level realized factor tilts vs benchmark
   sectorWeights     Json
   regionWeights     Json
-  suggestedTrades   Json     // [{ticker, action, currentShares, targetShares, deltaShares, deltaDollars, rationale}]
+  suggestedTrades   Json // [{ticker, action, currentShares, targetShares, deltaShares, deltaDollars, rationale}]
   stressTestResults Json?
-  diagnostics       Json?    // solver status, warnings, infeasibility notes
-  runBy             String   // userId
-  notes             String?  @db.Text
-  createdAt         DateTime @default(now())
+  diagnostics       Json? // solver status, warnings, infeasibility notes
+  runBy             String // userId
+  notes             String?                   @db.Text
+  createdAt         DateTime                  @default(now())
 
   @@index([constraintSetId, createdAt])
 }
@@ -1173,10 +1175,10 @@ model SavedOptimizationRun {
 // without any risk of a sandbox result being mistaken for an official recommendation.
 model SavedSandboxRun {
   id                  String   @id @default(cuid())
-  label               String   // user-provided name for this sandbox portfolio, e.g. "Test basket A"
-  tickers             Json     // [{ticker, shares, sector?, region?}] as entered by the user
-  constraintSetId     String?  // optional — sandbox runs can reference a real constraint set or use inline overrides
-  constraintOverrides Json?    // inline constraint values if not using a saved constraint set
+  label               String // user-provided name for this sandbox portfolio, e.g. "Test basket A"
+  tickers             Json // [{ticker, shares, sector?, region?}] as entered by the user
+  constraintSetId     String? // optional — sandbox runs can reference a real constraint set or use inline overrides
+  constraintOverrides Json? // inline constraint values if not using a saved constraint set
   status              String   @default("completed") // "completed" | "failed" | "infeasible"
   targetWeights       Json
   expectedCVaR        Float?
@@ -1186,7 +1188,7 @@ model SavedSandboxRun {
   regionWeights       Json?
   stressTestResults   Json?
   diagnostics         Json?
-  runBy               String   // userId
+  runBy               String // userId
   createdAt           DateTime @default(now())
 
   @@index([runBy, createdAt])
@@ -1208,66 +1210,189 @@ model SavedValidationBasketRun {
   sectorWeights     Json?
   regionWeights     Json?
   stressTestResults Json?
-  backtestSummary   Json?    // BacktestSummary from lib/quant/stress-test.ts's runWalkForwardBacktest
+  backtestSummary   Json? // BacktestSummary from lib/quant/stress-test.ts's runWalkForwardBacktest
   diagnostics       Json?
-  runBy             String   // userId
+  runBy             String // userId
   createdAt         DateTime @default(now())
 
   @@index([createdAt])
 }
 
 model WorkshopProject {
-  id          String @id @default(cuid())
-  title       String
-  summary     String
-  hypothesis  String @default("")
-  plan        String @default("")
-  status      String @default("idea")
-  tags        String[] @default([])
-  githubUrl   String?
-  resources   Json @default("[]")
-  ownerId     String?
-  version     Int @default(1)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  owner       User? @relation("WorkshopOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  members     WorkshopMember[]
-  updates     WorkshopUpdate[]
-  milestones  WorkshopMilestone[]
+  id         String              @id @default(cuid())
+  title      String
+  summary    String
+  hypothesis String              @default("")
+  plan       String              @default("")
+  status     String              @default("idea")
+  tags       String[]            @default([])
+  githubUrl  String?
+  resources  Json                @default("[]")
+  ownerId    String?
+  version    Int                 @default(1)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  owner      User?               @relation("WorkshopOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  members    WorkshopMember[]
+  updates    WorkshopUpdate[]
+  milestones WorkshopMilestone[]
+
   @@index([status, updatedAt])
   @@index([ownerId])
 }
 
 model WorkshopMember {
   projectId String
-  userId String
-  project WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  project   WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@id([projectId, userId])
   @@index([userId])
 }
 
 model WorkshopUpdate {
-  id String @id @default(cuid())
+  id        String          @id @default(cuid())
   projectId String
-  authorId String?
-  kind String @default("progress")
-  content String
-  createdAt DateTime @default(now())
-  project WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorId  String?
+  kind      String          @default("progress")
+  content   String
+  createdAt DateTime        @default(now())
+  project   WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author    User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
   @@index([projectId, createdAt])
 }
 
 model WorkshopMilestone {
-  id String @id @default(cuid())
-  projectId String
-  title String
-  completed Boolean @default(false)
-  dueAt DateTime?
+  id         String          @id @default(cuid())
+  projectId  String
+  title      String
+  completed  Boolean         @default(false)
+  dueAt      DateTime?
   assigneeId String?
-  createdAt DateTime @default(now())
-  project WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assignee User? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdAt  DateTime        @default(now())
+  project    WorkshopProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee   User?           @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+
   @@index([projectId, createdAt])
+}
+
+// ─── Portfolio Lab (Beta) ─────────────────────────────────────────────────────
+// Applied by scripts/portfolio-lab/setup.cjs from
+// prisma/migrations/20261218000000_portfolio_lab/migration.sql (additive only).
+
+// Portfolio Manager is held in addition to User.role. Rows are written only by
+// scripts/portfolio-lab/grant-pm.cjs; no API route or dashboard screen can grant it.
+// The migration adds a partial unique index: one active grant per (userId, scope).
+model PortfolioManagerGrant {
+  id        String    @id @default(cuid())
+  userId    String
+  scope     String    @default("fund")
+  grantedBy String
+  note      String?
+  grantedAt DateTime  @default(now())
+  revokedAt DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, scope])
+  @@map("portfolio_manager_grants")
+}
+
+model PortfolioAuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  entity     String?
+  entityId   String?
+  payload    Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@map("portfolio_audit_log")
+}
+
+model FxRateDaily {
+  pair   String // "USDCAD" = CAD per 1 USD
+  date   DateTime
+  rate   Float
+  source String   @default("fred")
+
+  @@id([pair, date])
+  @@map("fx_rate_daily")
+}
+
+// Daily factor returns as decimals. region "US": Fama-French US 5 factors + momentum, plus
+// TERM/DEF bond factors built from FRED yields. region "XUS": Fama-French developed ex-US.
+model FactorReturnDaily {
+  region String
+  date   DateTime
+  mktRf  Float?
+  smb    Float?
+  hml    Float?
+  rmw    Float?
+  cma    Float?
+  mom    Float?
+  rf     Float?
+  term   Float?
+  def    Float?
+
+  @@id([region, date])
+  @@map("factor_returns_daily")
+}
+
+model RegimeAllocationRun {
+  id         String   @id @default(cuid())
+  kind       String   @default("research") // "research" | "refresh"
+  status     String   @default("completed")
+  asOfDate   DateTime
+  gitSha     String?
+  configHash String
+  summary    Json     @default("{}")
+  payload    Json     @default("{}")
+  createdBy  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("regime_allocation_runs")
+}
+
+// One row per monthly rebalance of the research model. Never booked into fund holdings.
+model RegimeAllocationPaperTrack {
+  id              String    @id @default(cuid())
+  runId           String
+  asOfDate        DateTime  @unique
+  regime          String
+  regimeProbs     Json      @default("{}")
+  weights         Json      @default("{}")
+  realizedReturn  Float?
+  benchmarkReturn Float?
+  realizedThrough DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@map("regime_allocation_paper_track")
+}
+
+/// Saved portfolios (Portfolio Lab, Beta): output of a screen or optimizer, with the settings and data
+/// version that produced it. Research only; never booked into fund holdings.
+model SavedPortfolio {
+  id            String    @id @default(cuid())
+  name          String
+  modelId       String
+  modelVersion  String?
+  params        Json      @default("{}")
+  holdings      Json
+  asOfDate      DateTime
+  dataVersion   Json      @default("{}")
+  notes         String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  archivedAt    DateTime?
+
+  @@index([createdAt])
+  @@index([modelId])
+  @@map("saved_portfolios")
 }

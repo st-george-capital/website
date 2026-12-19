@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
+import { requirePortfolioManager } from '@/lib/portfolio-lab/access';
 import { getCashBalance } from '@/lib/cash';
 
 export const dynamic = 'force-dynamic';
@@ -32,10 +33,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST() {
   try {
-    const session = await requireAuth();
-    if (session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Admin only' }, { status: 403 });
-    }
+    const gate = await requirePortfolioManager();
+    if (!gate.ok) return gate.response;
 
     // Compute current portfolio state
     const holdings = await prisma.holding.findMany();

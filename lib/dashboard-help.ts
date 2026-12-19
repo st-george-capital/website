@@ -62,6 +62,7 @@ export const DASHBOARD_HELP_TOPICS: DashboardHelpTopic[] = [
       { title: 'Visitor', detail: 'Use for people who should not access member-only research tools or protected dashboard data.' },
       { title: 'User', detail: 'Use for active members who need standard dashboard and research-tool access.' },
       { title: 'Admin', detail: 'Use sparingly for people who manage users, content, settings, and operational workflows.' },
+      { title: 'Portfolio Manager', detail: 'Held in addition to a role. Only the Portfolio Manager can book trades or change fund holdings; admins cannot. It is granted outside the dashboard and appears here as a read-only badge.' },
       { title: 'Review access regularly', detail: 'Update graduating members and remove unnecessary admin access as roles change.' },
     ],
     href: '/dashboard/users',

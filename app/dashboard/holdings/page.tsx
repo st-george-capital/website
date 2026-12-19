@@ -25,7 +25,11 @@ import { formatCurrency, formatPercent } from '@/lib/utils';
 import { TradeModal } from '@/components/portfolio/TradeModal';
 import { TradeHistory } from '@/components/portfolio/TradeHistory';
 import { PortfolioChart } from '@/components/portfolio/PortfolioChart';
-import { ReweightModelSection } from '@/components/portfolio/ReweightModelSection';
+import { FundAnalysis } from '@/components/portfolio/FundAnalysis';
+import { TickerCell } from '@/components/portfolio-lab/ui';
+import { StockDetailProvider } from '@/components/portfolio-lab/stock-detail-drawer';
+import { usePortfolioAccess } from '@/components/portfolio-lab/use-portfolio-access';
+import { PortfolioManagerBadge } from '@/components/portfolio-lab/portfolio-manager-badge';
 
 interface EnrichedHolding {
   id: string;
@@ -130,6 +134,8 @@ export default function HoldingsPage() {
   });
 
   const isAdmin = session?.user?.role === 'admin';
+  // Booking trades and editing positions is for the Portfolio Manager only (not every admin).
+  const { isPortfolioManager } = usePortfolioAccess();
 
   const fetchPortfolio = useCallback(async (showRefresh = false) => {
     if (showRefresh) setRefreshing(true);
@@ -355,7 +361,7 @@ export default function HoldingsPage() {
   }
 
   return (
-    <>
+    <StockDetailProvider>
       <div className="space-y-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -378,7 +384,8 @@ export default function HoldingsPage() {
               <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
               Refresh
             </Button>
-            {isAdmin && (
+            {isPortfolioManager && <PortfolioManagerBadge />}
+            {isPortfolioManager && (
               <Button
                 onClick={() => setShowTradeModal(true)}
               >
@@ -534,7 +541,7 @@ export default function HoldingsPage() {
         )}
 
         {/* Portfolio Timeline Chart */}
-        <PortfolioChart isAdmin={isAdmin} refreshKey={tradeRefreshKey} />
+        <PortfolioChart canSnapshot={isPortfolioManager} refreshKey={tradeRefreshKey} />
 
         {/* Holdings Table */}
         <Card hover={false}>
@@ -548,7 +555,7 @@ export default function HoldingsPage() {
                 <p className="text-muted-foreground mb-4">
                   No holdings yet. Record a trade or import a position to get started.
                 </p>
-                {isAdmin && (
+                {isPortfolioManager && (
                   <Button onClick={() => setShowTradeModal(true)}>
                     <Plus className="w-4 h-4 mr-2" />
                     New Trade
@@ -570,19 +577,15 @@ export default function HoldingsPage() {
                       <th className="pb-3 font-semibold text-right">Gain/Loss</th>
                       <th className="pb-3 font-semibold text-right">G/L %</th>
                       <th className="pb-3 font-semibold text-right">Weight</th>
-                      {isAdmin && <th className="pb-3 font-semibold text-right">Actions</th>}
+                      {isPortfolioManager && <th className="pb-3 font-semibold text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {holdings.map((holding) => (
                       <tr key={holding.id} className="border-b border-border">
                         <td className="py-4">
-                          <span className="font-bold">{holding.ticker}</span>
-                          {holding.exchange !== 'US' && (
-                            <span className="ml-1 text-xs text-gray-400">
-                              {holding.exchange}
-                            </span>
-                          )}
+                          <TickerCell ticker={holding.apiTicker || holding.ticker} size={30}
+                            sub={[holding.exchange !== 'US' ? holding.exchange : null, holding.sector].filter(Boolean).join(' · ') || undefined} />
                         </td>
                         <td className="py-4">
                           <span className="px-2 py-1 bg-gray-100 rounded text-sm">
@@ -668,9 +671,10 @@ export default function HoldingsPage() {
                             '--'
                           )}
                         </td>
-                        {isAdmin && (
+                        {isPortfolioManager && (
                           <td className="py-4 text-right">
                             <button
+                              aria-label={`Remove ${holding.ticker}`}
                               onClick={() => handleDelete(holding.id)}
                               className="p-2 hover:bg-red-50 text-red-600 rounded-lg"
                             >
@@ -687,7 +691,11 @@ export default function HoldingsPage() {
           </CardContent>
         </Card>
 
-        <ReweightModelSection />
+        <FundAnalysis
+          holdingsCount={loading ? null : holdings.filter((h) => h.assetType !== 'Cash').length}
+          isPortfolioManager={isPortfolioManager}
+          onOpenTrade={() => setShowTradeModal(true)}
+        />
 
         <Card hover={false}>
           <CardHeader>
@@ -1107,6 +1115,6 @@ export default function HoldingsPage() {
         cashBalance={summary?.cashBalance || 0}
       />
 
-    </>
+    </StockDetailProvider>
   );
 }

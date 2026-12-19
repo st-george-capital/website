@@ -1,0 +1,153 @@
+{
+  "note": "Window = close of `start` to close of `end`. Crash windows run from the S&P 500 peak close to its trough close. Windows with anchor \"event\" start at the last close before the news (e.g. 9/11, Lehman's bankruptcy) rather than at a market peak. Rally windows measure relative-performance risk. Checked against SPY closes by scripts/portfolio-lab/verify-stress-dates.cjs.",
+  "events": [
+    {
+      "key": "dotcom",
+      "label": "Dot-com bust",
+      "kind": "crash",
+      "start": "2000-03-24",
+      "end": "2002-10-09",
+      "description": "Technology bubble deflation: the S&P 500 fell about 49% from its March 2000 peak to the October 2002 trough."
+    },
+    {
+      "key": "sept11",
+      "label": "9/11 attacks",
+      "kind": "shock",
+      "start": "2001-09-10",
+      "end": "2001-09-21",
+      "description": "Markets closed for four sessions after the attacks and fell sharply on reopening.",
+      "anchor": "event"
+    },
+    {
+      "key": "gfc",
+      "label": "Global Financial Crisis",
+      "kind": "crash",
+      "start": "2007-10-09",
+      "end": "2009-03-09",
+      "description": "Housing and credit collapse; the S&P 500 fell about 57% peak to trough."
+    },
+    {
+      "key": "lehman",
+      "label": "Lehman collapse (acute GFC)",
+      "kind": "shock",
+      "start": "2008-09-12",
+      "end": "2008-11-20",
+      "description": "From the last close before Lehman Brothers' bankruptcy to the November 2008 low.",
+      "anchor": "event"
+    },
+    {
+      "key": "flash_crash_2010",
+      "label": "2010 flash crash and euro scare",
+      "kind": "shock",
+      "start": "2010-04-23",
+      "end": "2010-07-02",
+      "description": "The May 6 flash crash and the first Greek debt crisis."
+    },
+    {
+      "key": "us_downgrade_2011",
+      "label": "2011 US downgrade / euro crisis",
+      "kind": "crash",
+      "start": "2011-04-29",
+      "end": "2011-10-03",
+      "description": "Debt-ceiling standoff, S&P's US downgrade and euro-area contagion."
+    },
+    {
+      "key": "taper_2013",
+      "label": "2013 taper tantrum",
+      "kind": "shock",
+      "start": "2013-05-21",
+      "end": "2013-06-24",
+      "description": "Bond yields jumped after the Fed signalled slower asset purchases; duration and EM sold off."
+    },
+    {
+      "key": "china_oil_2015",
+      "label": "2015–16 China devaluation and oil slump",
+      "kind": "crash",
+      "start": "2015-07-20",
+      "end": "2016-02-11",
+      "description": "Yuan devaluation, a Chinese equity crash and oil below $30."
+    },
+    {
+      "key": "volmageddon_2018",
+      "label": "Volmageddon (Feb 2018)",
+      "kind": "shock",
+      "start": "2018-01-26",
+      "end": "2018-02-08",
+      "description": "A volatility spike that wiped out short-VIX products."
+    },
+    {
+      "key": "q4_2018",
+      "label": "Q4 2018 tightening sell-off",
+      "kind": "crash",
+      "start": "2018-09-20",
+      "end": "2018-12-24",
+      "description": "Fed hikes, balance-sheet runoff and trade-war fears."
+    },
+    {
+      "key": "covid_crash",
+      "label": "COVID-19 crash",
+      "kind": "crash",
+      "start": "2020-02-19",
+      "end": "2020-03-23",
+      "description": "The fastest 30%+ decline in S&P 500 history."
+    },
+    {
+      "key": "covid_recovery",
+      "label": "COVID recovery rally",
+      "kind": "rally",
+      "start": "2020-03-23",
+      "end": "2020-08-18",
+      "description": "Policy-fuelled rebound to a new S&P 500 high."
+    },
+    {
+      "key": "rates_2022",
+      "label": "2022 inflation and rate shock",
+      "kind": "crash",
+      "start": "2022-01-03",
+      "end": "2022-10-12",
+      "description": "The fastest Fed hiking cycle in decades hit stocks and bonds together."
+    },
+    {
+      "key": "svb_2023",
+      "label": "2023 SVB / regional bank stress",
+      "kind": "shock",
+      "start": "2023-03-08",
+      "end": "2023-03-13",
+      "description": "Silicon Valley Bank's failure and contagion fears in US regional banks."
+    },
+    {
+      "key": "ai_boom",
+      "label": "AI boom (ChatGPT launch to end-2024)",
+      "kind": "rally",
+      "start": "2022-11-30",
+      "end": "2024-12-31",
+      "description": "A rally led by a handful of AI-exposed mega-caps; shows how far a diversified portfolio can lag a concentrated index."
+    },
+    {
+      "key": "yen_carry_2024",
+      "label": "2024 yen carry-trade unwind",
+      "kind": "shock",
+      "start": "2024-07-16",
+      "end": "2024-08-05",
+      "description": "Bank of Japan tightening forced an unwind of yen-funded positions."
+    },
+    {
+      "key": "deepseek_2025",
+      "label": "DeepSeek AI shock",
+      "kind": "shock",
+      "start": "2025-01-24",
+      "end": "2025-01-27",
+      "description": "A low-cost Chinese AI model hit AI-infrastructure stocks in one session.",
+      "anchor": "event"
+    },
+    {
+      "key": "tariff_2025",
+      "label": "April 2025 tariff shock",
+      "kind": "shock",
+      "start": "2025-04-02",
+      "end": "2025-04-08",
+      "description": "Sweeping US tariff announcements and retaliation fears.",
+      "anchor": "event"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { getApiTicker } from '@/lib/exchange';
 import { getCashBalance } from '@/lib/cash';
+import { logPortfolioAudit, requirePortfolioManager } from '@/lib/portfolio-lab/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,10 +48,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireAuth();
-    if (session.user?.role !== 'admin') {
-      return NextResponse.json({ error: 'Admin only' }, { status: 403 });
-    }
+    // Only the Portfolio Manager books trades (admins do not, unless they also hold the grant).
+    const gate = await requirePortfolioManager();
+    if (!gate.ok) return gate.response;
+    const { viewer } = gate;
 
     const body = await request.json();
     const {
@@ -65,7 +66,20 @@ export async function POST(request: NextRequest) {
       region,
       strategyTag,
       notes,
+      idempotencyKey: rawIdempotencyKey,
     } = body;
+
+    // A client-generated key per trade ticket: a repeated submit returns the trade already booked.
+    const idempotencyKey =
+      typeof rawIdempotencyKey === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(rawIdempotencyKey)
+        ? rawIdempotencyKey
+        : null;
+    if (idempotencyKey) {
+      const existing = await prisma.transaction.findUnique({ where: { idempotencyKey } });
+      if (existing) {
+        return NextResponse.json({ transaction: existing, duplicate: true }, { status: 200 });
+      }
+    }
 
     // Validation
     const ticker = rawTicker?.toUpperCase()?.trim();
@@ -157,7 +171,16 @@ export async function POST(request: NextRequest) {
             cashBefore: cashBalance,
             cashAfter: cashBalance - totalCost,
             avgCostAtTrade: avgCostBefore || price,
+            bookedById: viewer.userId,
+            idempotencyKey,
           },
+        });
+
+        await logPortfolioAudit(tx, viewer, {
+          action: 'trade.buy',
+          entity: 'Transaction',
+          entityId: transaction.id,
+          payload: { ticker, quantity, price, exchange, date: tradeDate.toISOString(), positionBefore, positionAfter },
         });
 
         return { holding, transaction };
@@ -217,7 +240,16 @@ export async function POST(request: NextRequest) {
             cashAfter: cashBalance + totalCost,
             realizedPnL,
             avgCostAtTrade: avgCostBefore,
+            bookedById: viewer.userId,
+            idempotencyKey,
           },
+        });
+
+        await logPortfolioAudit(tx, viewer, {
+          action: 'trade.sell',
+          entity: 'Transaction',
+          entityId: transaction.id,
+          payload: { ticker, quantity, price, exchange, date: tradeDate.toISOString(), positionBefore, positionAfter, realizedPnL },
         });
 
         return { holding, transaction, realizedPnL };
@@ -228,6 +260,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
   } catch (error) {
+    if ((error as { code?: string })?.code === 'P2002') {
+      return NextResponse.json({ error: 'This trade ticket was already submitted.' }, { status: 409 });
+    }
     console.error('Trade execution error:', error);
     return NextResponse.json(
       { error: 'Failed to execute trade' },

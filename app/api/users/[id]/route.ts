@@ -3,6 +3,8 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
+const ALLOWED_ROLES = new Set(['visitor', 'user', 'editor', 'admin']);
+
 
 export async function PATCH(
   req: NextRequest,
@@ -17,7 +19,15 @@ export async function PATCH(
       );
     }
 
+    // Only tags and role can change here. Portfolio Manager is not a role value and cannot be
+    // granted through this route; see scripts/portfolio-lab/grant-pm.cjs.
     const { tags, role } = await req.json();
+    if (role !== undefined && !ALLOWED_ROLES.has(role)) {
+      return NextResponse.json({ error: 'Unknown role' }, { status: 400 });
+    }
+    if (tags !== undefined && (!Array.isArray(tags) || tags.some((t: unknown) => typeof t !== 'string'))) {
+      return NextResponse.json({ error: 'Tags must be a list of strings' }, { status: 400 });
+    }
 
     // Build update object
     const updateData: any = {};

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { getApiTicker } from '@/lib/exchange';
+import { logPortfolioAudit, requirePortfolioManager } from '@/lib/portfolio-lab/access';
 
 // Force dynamic rendering to prevent static generation issues
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,8 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth();
+    const gate = await requirePortfolioManager();
+    if (!gate.ok) return gate.response;
 
     const body = await request.json();
     const {
@@ -68,6 +70,13 @@ export async function POST(request: NextRequest) {
         notes,
         visible: visible !== undefined ? visible : true,
       },
+    });
+
+    await logPortfolioAudit(prisma, gate.viewer, {
+      action: 'holding.create',
+      entity: 'Holding',
+      entityId: holding.id,
+      payload: { ticker: holding.ticker, quantity: holding.quantity, costBasis: holding.costBasis, exchange: exc },
     });
 
     return NextResponse.json(holding, { status: 201 });

@@ -56,3 +56,17 @@ prisma/*.db-journal
 
 # GSD planning artifacts (local only, not tracked)
 .planning/
+
+# Portfolio Lab local verification output
+/.verify-screens
+
+# Regime Allocation research: local environment, tools and data cache
+/research/regime-allocation/.venv
+/research/regime-allocation/.tools
+/research/regime-allocation/data
+/research/regime-allocation/out
+/research/regime-allocation/report/build
+**/__pycache__
+
+# Portfolio Lab download cache (universe builder)
+/.cache

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
+import { logPortfolioAudit, requirePortfolioManager } from '@/lib/portfolio-lab/access';
+
+// Fields a Portfolio Manager may edit directly. Quantity and cost changes should normally go
+// through a booked trade (POST /api/trades) so cash and the trade history stay consistent.
+const EDITABLE_TEXT_FIELDS = ['assetType', 'notes', 'sector', 'region', 'strategyTag'] as const;
 
 // Force dynamic rendering to prevent static generation issues
 export const dynamic = 'force-dynamic';
@@ -43,18 +48,32 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireAuth();
+    const gate = await requirePortfolioManager();
+    if (!gate.ok) return gate.response;
 
     const body = await request.json();
-    
-    const holding = await prisma.holding.update({
-      where: { id: params.id },
-      data: {
-        ...body,
-        quantity: body.quantity ? parseFloat(body.quantity) : undefined,
-        costBasis: body.costBasis ? parseFloat(body.costBasis) : undefined,
-        entryDate: body.entryDate ? new Date(body.entryDate) : undefined,
-      },
+    const data: Record<string, unknown> = {};
+    for (const field of EDITABLE_TEXT_FIELDS) {
+      if (body[field] !== undefined) data[field] = body[field] === null ? null : String(body[field]);
+    }
+    if (typeof body.visible === 'boolean') data.visible = body.visible;
+    if (body.quantity !== undefined && body.quantity !== '') data.quantity = parseFloat(body.quantity);
+    if (body.costBasis !== undefined && body.costBasis !== '') data.costBasis = parseFloat(body.costBasis);
+    if (body.entryDate) data.entryDate = new Date(body.entryDate);
+    if (Object.values(data).some((v) => typeof v === 'number' && !Number.isFinite(v))) {
+      return NextResponse.json({ error: 'Quantity and cost basis must be numbers' }, { status: 400 });
+    }
+
+    const before = await prisma.holding.findUnique({ where: { id: params.id } });
+    if (!before) return NextResponse.json({ error: 'Holding not found' }, { status: 404 });
+
+    const holding = await prisma.holding.update({ where: { id: params.id }, data });
+
+    await logPortfolioAudit(prisma, gate.viewer, {
+      action: 'holding.update',
+      entity: 'Holding',
+      entityId: holding.id,
+      payload: JSON.parse(JSON.stringify({ ticker: holding.ticker, changes: data, before: { quantity: before.quantity, costBasis: before.costBasis } })),
     });
 
     return NextResponse.json(holding);
@@ -72,10 +91,18 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireAuth();
+    const gate = await requirePortfolioManager();
+    if (!gate.ok) return gate.response;
 
-    await prisma.holding.delete({
+    const removed = await prisma.holding.delete({
       where: { id: params.id },
+    });
+
+    await logPortfolioAudit(prisma, gate.viewer, {
+      action: 'holding.delete',
+      entity: 'Holding',
+      entityId: removed.id,
+      payload: { ticker: removed.ticker, quantity: removed.quantity, costBasis: removed.costBasis },
     });
 
     return NextResponse.json({ success: true });

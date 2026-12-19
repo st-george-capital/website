@@ -30,11 +30,12 @@ interface BenchmarkPoint {
 }
 
 interface PortfolioChartProps {
-  isAdmin: boolean;
+  /** Only the Portfolio Manager may record snapshots. */
+  canSnapshot: boolean;
   refreshKey: number;
 }
 
-export function PortfolioChart({ isAdmin, refreshKey }: PortfolioChartProps) {
+export function PortfolioChart({ canSnapshot, refreshKey }: PortfolioChartProps) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [benchmark, setBenchmark] = useState<BenchmarkPoint[]>([]);
   const [showBenchmark, setShowBenchmark] = useState(false);
@@ -182,7 +183,7 @@ export function PortfolioChart({ isAdmin, refreshKey }: PortfolioChartProps) {
               />
               SPY Benchmark
             </label>
-            {isAdmin && (
+            {canSnapshot && (
               <Button
                 variant="outline"
                 size="sm"
@@ -208,7 +209,7 @@ export function PortfolioChart({ isAdmin, refreshKey }: PortfolioChartProps) {
             <p className="text-muted-foreground mb-2">
               No snapshots yet.
             </p>
-            {isAdmin && (
+            {canSnapshot && (
               <p className="text-sm text-muted-foreground">
                 Click &quot;Snapshot&quot; to start tracking portfolio value over time.
               </p>

@@ -1,4 +1,4 @@
-import { Brain, Calculator, FileText, GitBranch, Globe, MessageSquareText, Sparkles, TrendingUp, Radar, Crosshair, ShieldAlert, LineChart, type LucideIcon } from 'lucide-react';
+import { Brain, Calculator, FileText, GitBranch, Globe, MessageSquareText, Sparkles, TrendingUp, Radar, Crosshair, ShieldAlert, LineChart, FlaskConical, Layers, Filter, type LucideIcon } from 'lucide-react';
 
 export interface ToolCatalogEntry {
   id: string;
@@ -8,6 +8,8 @@ export interface ToolCatalogEntry {
   href: string;
   icon: LucideIcon;
   features: string[];
+  /** Members-only feature still being validated; shown with a Beta label. */
+  beta?: boolean;
 }
 
 export const toolCatalog: ToolCatalogEntry[] = [
@@ -98,6 +100,54 @@ export const toolCatalog: ToolCatalogEntry[] = [
       'Bullish vs bearish drivers',
       'Recent article trend view',
       'Price-context divergence check',
+    ],
+  },
+  {
+    id: 'stock-screen',
+    name: 'Stock Screen',
+    description: 'Filter the S&P 500 on size, valuation, quality, momentum and factor exposures, or apply the research regime screen; save or export the result',
+    plainSummary: 'Use when you want a list of stocks to research, optimize or test.',
+    href: '/dashboard/tools/stock-screen',
+    icon: Filter,
+    beta: true,
+    features: [
+      'Market cap, P/E, PEG, P/B, EV/EBITDA, margins, growth',
+      'Momentum, trend, volatility and factor loadings',
+      'Regime screen from the backtested research',
+      'Click any stock for news, multiples and factors',
+      'Reproducible CSV and saved screens',
+    ],
+  },
+  {
+    id: 'portfolio-lab',
+    name: 'Portfolio Lab',
+    description: 'Backtest, optimize and compare portfolios: risk, factor exposures and crisis replays against the 80/20 benchmark and the S&P 500',
+    plainSummary: 'Use when you want to know how a portfolio would have behaved, optimize it, or compare it with another.',
+    href: '/dashboard/tools/portfolio-lab',
+    icon: FlaskConical,
+    beta: true,
+    features: [
+      'Sharpe, Sortino, drawdown, VaR/CVaR, turnover',
+      'Fama-French 5 + momentum factor exposures',
+      '18 crisis and rally replays vs the S&P 500',
+      'Hypothetical rate, credit and equity shocks',
+      'Optimizer tab and saved portfolios for side-by-side tests',
+    ],
+  },
+  {
+    id: 'regime-allocation',
+    name: 'Regime-Aware Optimizer',
+    description: 'Macro regime detection with regime-aware CVaR, robust mean-variance and risk-budgeting portfolios, tested with a nested walk-forward, with the research report',
+    plainSummary: 'Use when you want the current macro regime and the portfolio the research would hold for it.',
+    href: '/dashboard/tools/regime-allocation',
+    icon: Layers,
+    beta: true,
+    features: [
+      'Hidden Markov regime model on macro data',
+      'CVaR vs robust MVO vs risk budgeting',
+      'Sector, factor, geography and duration constraints',
+      'Nested walk-forward test against the 80/20 benchmark',
+      'Research report (PDF)',
     ],
   },
   {

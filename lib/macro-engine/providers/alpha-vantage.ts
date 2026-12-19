@@ -86,6 +86,17 @@ export async function fetchFullOhlcv(ticker: string): Promise<OhlcvDailyRow[]> {
   return parseRows(ticker, data);
 }
 
+/** Fetches the most recent ~100 adjusted daily rows (outputsize=compact) for incremental top-ups. */
+export async function fetchRecentOhlcv(ticker: string): Promise<OhlcvDailyRow[]> {
+  const data = await fetchAv({
+    function: 'TIME_SERIES_DAILY_ADJUSTED',
+    symbol: ticker,
+    outputsize: 'compact',
+  });
+
+  return parseRows(ticker, data);
+}
+
 /**
  * Filters full OHLCV history to rows on or after `since`.
  */

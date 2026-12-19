@@ -1,0 +1,500 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,array,tabularx}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[round,authoryear]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.12}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+
+\title{\textbf{Regime-Aware Portfolio Construction for St George Capital}\\[0.3em]
+\large Macro regime detection, factor-model return estimates and three conditional optimizers,\\ evaluated with a walk-forward backtest and an untouched forward test}
+\author{Matthew Braho\\[0.2em]\normalsize St George Capital \textperiodcentered{} Portfolio Construction (Beta research)}
+\date{Data through << r.data.prices_through >> \textperiodcentered{} Run \texttt{<< esc(r.run_id) >>} \textperiodcentered{} Config \texttt{<< r.config_hash >>}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent We build a four-state macro regime model from point-in-time US growth, inflation and financial-stress indicators, use it to condition a factor return and risk model (equity on Fama--French five factors and momentum; fixed income on duration and credit), and feed the regime-conditional estimates to three optimizers: Mean-CVaR, robust mean-variance and risk budgeting. We also test a regime-aware screen that ranks sector, style and country ETFs by signals whose weights are learned from their past information coefficients in each regime. Configurations are chosen on 2006--2017 and evaluated on 2018--2026 against the S\&P 500 and an 80/20 stock--bond blend. This is version 2, with asset-class bands centred on 80/20 (equity << pct(bands.equity[0], 0) >>--<< pct(bands.equity[1], 0) >>); it was specified after the first version's forward test had been seen (Section~\ref{sec:versions}), so the live paper track is its clean test.
+Over 2018--2026 the regime optimizer returned << pct(hs.cagr) >> a year (Sharpe << num(hs.sharpe) >>) and the regime screen << pct(SC.sh.cagr) >> (Sharpe << num(SC.sh.sharpe) >>), against << pct(hold['80/20 SPY/IEF'].cagr) >> (Sharpe << num(hold['80/20 SPY/IEF'].sharpe) >>) for 80/20 and << pct(hold['SPY'].cagr) >> (Sharpe << num(hold['SPY'].sharpe) >>) for the S\&P 500. The screen's Sharpe ratio is <% if SC.vs_hold['80/20 SPY/IEF'].p < 0.05 %>significantly different from<% else %>statistically indistinguishable from<% endif %> 80/20's (Ledoit--Wolf $p$ = << pv(SC.vs_hold['80/20 SPY/IEF'].p) >>); the optimizer's is << num(vs_blend.sr_diff * np.sqrt(12), 2, True) >> below it ($p$ = << pv(vs_blend.p) >>). Regimes separate return volatility and correlation strongly but not mean returns or signal efficacy, so their value here is in risk management rather than return forecasting.
+\end{abstract}
+
+\tableofcontents
+\vspace{0.5em}
+\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\textbf{Status.} Beta research for SGC members. Nothing here is investment advice, and no output of this model is booked into the fund's holdings. All numbers are generated from \texttt{results.json} of the run above and are reproducible from the configuration hash and the source code in \texttt{research/regime-allocation}.}}
+
+%=====================================================================================================
+\section{Executive summary}
+\begin{enumerate}
+  \item \textbf{Regimes.} A four-state Gaussian hidden Markov model on growth, inflation and stress composites finds persistent regimes (expected durations << num(N.dur_min, 0) >>--<< num(N.dur_max, 0) >> months; average realised spell << num(r.regime.avg_duration_months.hmm, 1) >> months). Its Contraction state captures << pct(r.regime.nber.hmm.recall, 0) >> of NBER recession months since 2006, with << pct(r.regime.nber.hmm.precision, 0) >> precision. A transparent rule-based quadrant has better one-step predictive log scores (Amisano--Giacomini $t$ = << num(r.regime.log_score_test.t, 2) >>, $p$ = << pv(r.regime.log_score_test.p) >>).
+  \item \textbf{What regimes predict.} Regime-conditional means differ little and insignificantly. Regime-conditional variances and correlations differ a great deal. Only the term (duration) premium is predictable out of sample (Campbell--Thompson $R^2_{OS}$ = << pct(r.regime.predictive[1].r2_oos, 2) >>, Clark--West $p$ = << pv(r.regime.predictive[1].cw_p) >>).
+<% if NW %>
+  \item \textbf{Testing design.} Every strategy is now evaluated with a nested walk-forward: each January, every choice (the optimizer and constraint profile per regime, the screen variant, the static setting) is re-made from earlier months only and then held for the year (Section~\ref{sec:nested}). Out-of-sample results cover << NW.periods.walk_forward[0][:4] >>--<< NW.periods.walk_forward[1][:4] >> (walk-forward) and << NW.periods.final_test[0][:4] >>--<< NW.periods.final_test[1][:4] >> (final test, << NW.n_ft >> months), always against the fund's 80/20 mandate.
+  \item \textbf{Four models.} (i) the 80/20 mandate; (ii) \emph{no regime, single model}: one optimizer setting on the whole investable universe (39 sector, style, country, bond and alternative ETFs), re-chosen each January; (iii) \emph{regime-aware, no screen}: the optimizer chosen for each regime, on the same universe; (iv) \emph{screen + regime-aware}: each month the S\&P 500 as it was then is screened on the regime's factor profile, and the 30 picks plus the bond and alternative ETFs are weighted by the optimizer chosen for that regime \emph{on the screened stocks themselves}, with the screen score as a modest return forecast.
+  \item \textbf{Walk-forward results.} The 80/20 benchmark returned << pct(NW.m_wf['80/20 SPY/IEF'].cagr) >> a year (Sharpe << num(NW.m_wf['80/20 SPY/IEF'].sharpe) >>). Screen + regime-aware returned << pct(NW.m_wf['Screen + regime-aware (nested)'].cagr) >> (Sharpe << num(NW.m_wf['Screen + regime-aware (nested)'].sharpe) >>, difference << num(NW.t_wf['Screen + regime-aware (nested)'].sr_diff * np.sqrt(12), 2, True) >>, $p$ = << pv(NW.t_wf['Screen + regime-aware (nested)'].p) >>); regime-aware without the screen << pct(NW.m_wf['Regime model (nested)'].cagr) >> (Sharpe << num(NW.m_wf['Regime model (nested)'].sharpe) >>); the single model << pct(NW.m_wf['Static optimizer (nested)'].cagr) >> (Sharpe << num(NW.m_wf['Static optimizer (nested)'].sharpe) >>). <% if NW.sig %>Significant improvements over 80/20: << NW.sig|join(', ') >>.<% else %>No model beat 80/20 by a statistically significant margin.<% endif %>
+  \item \textbf{Final test.} Over << NW.periods.final_test[0][:4] >>--<< NW.periods.final_test[1][:4] >> (<< NW.n_ft >> months): 80/20 << pct(NW.m_ft['80/20 SPY/IEF'].cagr) >>, screen + regime-aware << pct(NW.m_ft['Screen + regime-aware (nested)'].cagr) >>, regime-aware without the screen << pct(NW.m_ft['Regime model (nested)'].cagr) >>, single model << pct(NW.m_ft['Static optimizer (nested)'].cagr) >>.
+  \item \textbf{Recommendation.} Keep the 80/20 mandate as the core. Paper-trade the screen + regime-aware portfolio (and the regime-aware ETF portfolio) against it; on this evidence neither has earned a capital allocation. Use the regime probabilities for risk (scenario weighting, stress testing and position sizing).
+<% endif %>
+\end{enumerate}
+
+%=====================================================================================================
+\section{Data and universe}
+\textbf{Prices.} Daily total returns for << r.config.universe|length >> ETFs from Alpha Vantage (\texttt{TIME\_SERIES\_DAILY\_ADJUSTED}), built from raw closes, dividends and split coefficients,
+\begin{equation}
+  r_{i,t} = s_{i,t}\,\frac{P_{i,t} + D_{i,t}}{P_{i,t-1}} - 1,
+\end{equation}
+which unlike the vendor's adjusted close does not change after each new dividend. TSX listings are converted to US dollars with FRED \texttt{DEXCAUS}. An ETF enters the investable set once it has << E.dates.min_history_weeks >> weeks of history. The universe (Table~\ref{tab:universe}) covers US sectors, US style factors, broad and regional equity, Treasuries across the curve, TIPS, investment-grade, high-yield and EM credit, hedged international and Canadian bonds, and five liquid alternatives.
+
+\textbf{Factors.} US Fama--French five factors and momentum, and developed ex-US market excess returns \citep{frenchlibrary,fama2015,carhart1997}. Two bond factors are built from FRED yields \citep{fama1993}: \textsc{term}, the return on a 10-year par bond repriced at the new yield plus accrual minus the T-bill rate; and \textsc{def}, the duration-hedged return on the Baa--Treasury spread, $s_{t-1}/12 - D^{\mathrm{mod}}_{t}\,\Delta s_t$. A \textsc{cad} factor is the US-dollar return on holding Canadian dollars. Factors run through << r.data.factors_through >>.
+
+\textbf{Macro data.} FRED series (Table~\ref{tab:indicators}), each lagged by its publication delay so that every value used at a month-end rebalance was public at that date. Macro data run through << r.data.macro_through >>. Revised (latest-vintage) values are used; Section~\ref{sec:limits} discusses this.<% if N.macro_gaps %> The composites are missing for << N.macro_gaps|join(', ') >> because an input was never published (the October 2025 CPI release was cancelled during the US government shutdown). The model carries the previous month's regime through the gap.<% endif %>
+
+\textbf{Sample split.} Rebalances are monthly. Validation runs << r.data.validation[0] >> to << r.data.validation[1] >> and the holdout << r.data.holdout[0] >> to << r.data.holdout[1] >>. Selections were written to \texttt{selection.json} with the configuration hash (frozen at << esc(r.selection_frozen.frozen_at[:19]) >> UTC) before any holdout statistic was computed.
+
+{\small
+\begin{longtable}{llllll}
+\caption{Investable universe. Duration is the approximate effective duration in years used in the duration band.}\label{tab:universe}\\
+\toprule Ticker & Name & Class & Group & Region & Dur. \\ \midrule \endfirsthead
+\toprule Ticker & Name & Class & Group & Region & Dur. \\ \midrule \endhead
+<< universe_rows >>
+\bottomrule
+\end{longtable}}
+
+%=====================================================================================================
+\section{Regime detection}
+\subsection{Features}
+Each indicator $x_t$ is transformed (three-month average, six-month annualised growth, year-on-year change, six-month difference, or the Sahm-style gap between the three-month average and its 12-month low; \citealp{sahm2019}), lagged, and standardised with a \emph{rolling} ten-year window:
+\begin{equation}
+  z_t = \operatorname{clip}\!\left(\frac{x_t - \bar x_{t-119:t}}{\hat\sigma_{t-119:t}},\,-4,\,4\right).
+\end{equation}
+A rolling rather than expanding window keeps ``high inflation'' relative to the last decade instead of the 1970s. Signed z-scores are averaged into four composites (Figure~\ref{fig:composites}): growth, inflation, monetary tightness and financial stress (Chicago Fed NFCI, \citealp{brave2011}, and the Baa spread). Monetary tightness is reactive, since policy eases in recessions and in recoveries, so it is reported but excluded from the regime model. The three remaining composites are winsorised at $\pm << E.hmm_input_clip >>\sigma$ so that single extreme months (April 2020) do not capture a high-variance state.
+
+\begin{table}[H]\centering\small
+\caption{Macro indicators. Lag is in months; sign orients the indicator within its composite.}\label{tab:indicators}
+\begin{tabular}{lllcc}\toprule Series & Composite & Transform & Lag & Sign\\ \midrule
+<< indicator_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/composites.pdf}
+\caption{Macro composites, 1976--2026. Grey bands are NBER recessions.}\label{fig:composites}\end{figure}
+
+\subsection{Hidden Markov model}
+Following \citet{hamilton1989} and \citet{ang2002}, regimes $s_t \in \{1,\dots,K\}$ follow a first-order Markov chain with transition matrix $A$, and the feature vector $\mathbf{z}_t \in \R^3$ is Gaussian given the regime:
+\begin{equation}
+  \Pr(s_t = j \mid s_{t-1} = i) = A_{ij}, \qquad \mathbf{z}_t \mid s_t = k \sim \mathcal{N}(\boldsymbol\mu_k, \boldsymbol\Sigma_k).
+\end{equation}
+Parameters are estimated by Baum--Welch \citep{baum1970} with << E.hmm_restarts >> random restarts, keeping the highest likelihood. The model is refitted every January on all data up to the previous December. Regime probabilities are \emph{filtered}, using only data up to month $t$:
+\begin{equation}
+  \alpha_t(k) = \frac{\mathcal{N}(\mathbf{z}_t;\boldsymbol\mu_k,\boldsymbol\Sigma_k)\sum_j \alpha_{t-1}(j)A_{jk}}{\sum_{l}\mathcal{N}(\mathbf{z}_t;\boldsymbol\mu_l,\boldsymbol\Sigma_l)\sum_j \alpha_{t-1}(j)A_{jl}},
+\end{equation}
+so no backtest decision uses future data; a unit test confirms that truncating later data leaves earlier probabilities unchanged. The denominator is the one-step predictive density $p(\mathbf{z}_t\mid\mathbf{z}_{1:t-1})$, used for the density-forecast test below. States are named by matching their means to four economic archetypes with the Hungarian algorithm, so that names stay stable across refits: \emph{Goldilocks} (growth up, inflation low, stress low), \emph{Expansion} (growth up, moderate inflation), \emph{Inflationary slowdown} (inflation high, growth flat, stress rising) and \emph{Contraction} (growth down, stress high). The traded label switches only when the new regime's probability exceeds << E.hmm_switch_threshold >>.
+
+\textbf{Baseline.} A rule-based classifier assigns Goldilocks if growth $>0$ and inflation $\le 0$, Expansion if both $>0$, Inflationary slowdown if growth $\le 0$ and inflation $>0$, and Contraction otherwise, or whenever stress exceeds $1\sigma$.
+
+\subsection{Number of states and diagnostics}
+Table~\ref{tab:ic} reports the likelihood, AIC, BIC and the out-of-sample predictive log score (fitted on the first 70\% of months) for $K=2,\dots,6$. BIC is lowest at $K$ = << N.best_bic_k >><% if N.bic_monotone %> and keeps falling as states are added<% endif %>, while the out-of-sample log score is best at $K$ = << N.best_oos_k >>. In-sample fit therefore rewards more states than forecasting does. We use $K=4$ for interpretability, matching the growth--inflation framework.
+
+\begin{table}[H]\centering\small
+\caption{Information criteria (1976--2026).}\label{tab:ic}
+\begin{tabular}{rrrrrr}\toprule $K$ & Parameters & Log-lik. & AIC & BIC & OOS log score / month\\ \midrule
+<< ic_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Latest fit (data to << r.regime.latest_fit.year - 1 >>): state means of the composites, transition matrix $A$, and expected duration $1/(1-A_{kk})$ in months.}\label{tab:means}
+\begin{tabular}{lrrr|rrrr|r}\toprule
+Regime & Growth & Inflation & Stress & \multicolumn{4}{c|}{To: G \quad E \quad IS \quad C} & Duration\\ \midrule
+<< means_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/regimes.pdf}
+\caption{Filtered regime probabilities (point-in-time, from the fit in force each month) and traded labels for the HMM and the rule-based baseline.}\label{fig:regimes}\end{figure}
+
+\textbf{Stability and validity.}
+\begin{itemize}
+  \item \emph{Consecutive refits.} Labels from consecutive annual refits agree with a mean adjusted Rand index \citep{hubert1985} of << num(ari_mean, 2) >> (minimum << num(ari_min, 2) >>). The regime classification is moderately stable: refits re-draw some boundaries.
+  \item \emph{Persistence.} The HMM's average spell is << num(r.regime.avg_duration_months.hmm, 1) >> months against << num(r.regime.avg_duration_months.rules, 1) >> for the rules, so the HMM generates fewer switches and less turnover.
+  \item \emph{NBER recessions.} Against NBER recessions, HMM Contraction has recall << pct(r.regime.nber.hmm.recall, 0) >> and precision << pct(r.regime.nber.hmm.precision, 0) >>; rule-based Contraction has recall << pct(r.regime.nber.rules.recall, 0) >> and precision << pct(r.regime.nber.rules.precision, 0) >>.
+  \item \emph{Density forecasts.} Comparing one-step predictive log scores, $\mathrm{LS}_t = \log p(\mathbf{z}_t \mid \mathcal{F}_{t-1})$, with the \citet{diebold1995} statistic on score differences \citep{amisano2007}: mean HMM score << num(r.regime.log_score_test.hmm_mean, 3) >> against << num(r.regime.log_score_test.rules_mean, 3) >> for the rules ($t$ = << num(r.regime.log_score_test.t, 2) >>, $p$ = << pv(r.regime.log_score_test.p) >>, << r.regime.log_score_test.months >> months).
+\end{itemize}
+
+%=====================================================================================================
+\section{Do regimes matter? Significance tests}\label{sec:sig}
+Using the filtered labels of the latest fit, Table~\ref{tab:sig} reports annualised regime-conditional mean returns of the factors and key ETFs, each with a Newey--West $t$-statistic \citep{newey1987,newey1994}:
+\begin{equation}
+  t = \frac{\bar x}{\sqrt{\hat S_{\mathrm{NW}}/n}}, \qquad \hat S_{\mathrm{NW}} = \hat\gamma_0 + 2\sum_{l=1}^{L}\Bigl(1-\tfrac{l}{L+1}\Bigr)\hat\gamma_l, \quad L = \lfloor 4(n/100)^{2/9}\rfloor .
+\end{equation}
+The table also tests equality of means across the four regimes with Welch's heteroskedasticity-robust ANOVA \citep{welch1951},
+\begin{equation}
+  F^{*} = \frac{\sum_j w_j(\bar x_j - \tilde x)^2/(k-1)}{1 + \frac{2(k-2)}{k^2-1}\sum_j \frac{(1-w_j/\sum w)^2}{n_j-1}}, \qquad w_j = n_j/s_j^2,
+\end{equation}
+and with the rank-based Kruskal--Wallis test \citep{kruskal1952}. Equality of variances is tested with the Brown--Forsythe (median-centred Levene) statistic \citep{brown1974}. Because << n_tests >> series are tested, $p$-values are adjusted by \citet{holm1979} (family-wise error) and by \citet{benjamini1995} (false discovery rate).
+
+\textbf{Result.} After Holm adjustment, << mean_sig_holm >> of << n_tests >> series reject equal means (<< mean_sig_bh >> under Benjamini--Hochberg), while << var_sig_holm >> of << n_tests >> reject equal variances. Box's $M$ test \citep{box1949} of equal factor covariance matrices across regimes gives $\chi^2$ = << num(r.regime.box_m.chi2, 1) >> on << num(r.regime.box_m.df, 0) >> d.f. ($p$ << pv(r.regime.box_m.p) >>). Regimes describe \emph{risk}: volatility and correlations. Average returns are too noisy, at << N.n_min >>--<< N.n_max >> months per regime, to separate.
+
+{\scriptsize
+\begin{longtable}{lllllcccc}
+\caption{Annualised mean return by regime (Newey--West $t$ in parentheses) and tests of equal means and variances across regimes. Factors use 1976--2026; ETFs use their available history.}\label{tab:sig}\\
+\toprule Series & Goldilocks & Expansion & Infl.\ slowdown & Contraction & Welch $p$ & Holm & K--W $p$ & Levene (Holm)\\ \midrule\endfirsthead
+\toprule Series & Goldilocks & Expansion & Infl.\ slowdown & Contraction & Welch $p$ & Holm & K--W $p$ & Levene (Holm)\\ \midrule\endhead
+<< sig_rows >>
+\bottomrule
+\end{longtable}}
+
+\textbf{Predictive value.} We forecast next month's factor return as $\hat f_{t+1} = \sum_k q_{t,k}\,\hat\mu_{k}$, with $\mathbf{q}_t = \boldsymbol\alpha_t A$ and shrunk regime means (Section~\ref{sec:fm}), and compare it with the expanding historical mean using the out-of-sample $R^2$ of \citet{campbell2008},
+\begin{equation}
+  R^2_{OS} = 1 - \frac{\sum_t (f_{t+1} - \hat f_{t+1})^2}{\sum_t (f_{t+1} - \bar f_{t})^2},
+\end{equation}
+tested with the \citet{clark2007} MSPE-adjusted statistic (one-sided).
+
+\begin{table}[H]\centering\small
+\caption{Out-of-sample predictability of next-month factor returns from regime probabilities, 2006--2026.}\label{tab:pred}
+\begin{tabular}{lrrrr}\toprule Factor & Months & $R^2_{OS}$ & Clark--West $t$ & $p$\\ \midrule
+<< pred_rows >>
+\bottomrule\end{tabular}\end{table}
+
+%=====================================================================================================
+\section{Factor model and return estimator}\label{sec:fm}
+\textbf{Loadings.} At each rebalance $T$, weekly excess returns of ETF $i$ over the last << E.dates.beta_window_weeks >> weeks are regressed on the ten factors $\mathbf f = (\textsc{mkt},\textsc{smb},\textsc{hml},\textsc{rmw},\textsc{cma},\textsc{mom},\textsc{term},\textsc{def},\textsc{xus},\textsc{cad})$. The loadings are shrunk toward the mean loading $\bar{\boldsymbol\beta}_c$ of the ETF's asset class (a ridge prior):
+\begin{equation}
+  \hat{\boldsymbol\beta}_i = (X^\top X + \lambda I)^{-1}(X^\top \mathbf y_i + \lambda \bar{\boldsymbol\beta}_{c(i)}), \qquad \lambda = \rho\,\operatorname{tr}(X^\top X)/K,\ \rho = << E.beta_ridge >>.
+\end{equation}
+Residual variances form $D = \operatorname{diag}(\hat\sigma^2_{\varepsilon,i})$. Each asset uses the factor set of its asset class (Table~\ref{tab:fsets}); its loadings on all other factors are zero, so equities are explained by equity factors and bonds by duration (\textsc{term}) and credit (\textsc{def}). The class prior for a factor averages only the assets that use it.
+
+\begin{table}[H]\centering\small
+\caption{Factor set by asset class (version 2).}\label{tab:fsets}
+\begin{tabular}{ll}\toprule Asset class & Factors\\ \midrule
+<< factor_set_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\textbf{Regime-conditional factor moments.} With filtered probabilities $p_t(k)$ for past months from the model in force at $T$,
+\begin{equation}
+  n_k = \sum_t p_t(k),\quad \mathbf m_k = \frac{\sum_t p_t(k)\mathbf f_t}{n_k},\quad S_k = \frac{\sum_t p_t(k)(\mathbf f_t-\mathbf m_k)(\mathbf f_t-\mathbf m_k)^\top}{n_k},
+\end{equation}
+shrunk toward the unconditional moments $(\mathbf m, S)$ with a prior of $\tau = << E.shrink_months >>$ months:
+\begin{equation}
+  \boldsymbol\mu_k = \frac{n_k\mathbf m_k + \tau\mathbf m}{n_k+\tau}, \qquad \Sigma_k = \frac{n_k S_k + \tau S}{n_k + \tau}.
+\end{equation}
+With next month's regime probabilities $\mathbf q = \boldsymbol\alpha_T A$, the factor moments are the mixture
+\begin{equation}
+  \boldsymbol\mu_f = \sum_k q_k\boldsymbol\mu_k, \qquad \Sigma_f = \sum_k q_k(\Sigma_k + \boldsymbol\mu_k\boldsymbol\mu_k^\top) - \boldsymbol\mu_f\boldsymbol\mu_f^\top .
+\end{equation}
+
+\textbf{Asset moments.} Alphas are set to zero, and long--short anomaly premia are halved ($h_j = 1-<< E.anomaly_haircut >>$ for \textsc{smb}, \textsc{hml}, \textsc{rmw}, \textsc{cma} and \textsc{mom}) because they decay out of sample and after publication \citep{mclean2016} and are gross of costs:
+\begin{equation}
+  \boldsymbol\mu = r_f\mathbf 1 + B(\mathbf h \circ \boldsymbol\mu_f), \qquad \Sigma = B\Sigma_f B^\top + D .
+\end{equation}
+The estimation-error covariance for robust MVO is $\Omega = \Sigma/n_{\mathrm{eff}}$, with $n_{\mathrm{eff}} = \sum_k q_k(n_k+\tau)$. CVaR scenarios are $\mathbf r_s = r_f + B\mathbf f_s + \boldsymbol\varepsilon_s$ for every month since 1990-07, with $\boldsymbol\varepsilon_s\sim\mathcal N(0,D)$ and probability weights $\pi_s \propto \sum_k q_k\,p_s(k)/n_k$. The static benchmark estimator uses $\mathbf m$, $S$ and uniform weights.
+
+\textbf{Fit.} On a balanced monthly panel of << t.grs.assets|length >> ETFs over << t.grs.months >> months, the model explains on average << pct(t.grs.r2_by_class.equity, 0) >> of equity, << pct(t.grs.r2_by_class.fi, 0) >> of fixed-income and << pct(t.grs.r2_by_class.alt, 0) >> of alternative ETF return variance. The \citet{gibbons1989} test,
+\begin{equation}
+  \mathrm{GRS} = \frac{T}{N}\frac{T-N-L}{T-L-1}\frac{\hat{\boldsymbol\alpha}^\top\hat\Sigma^{-1}\hat{\boldsymbol\alpha}}{1+\bar{\mathbf f}^\top\hat\Omega^{-1}\bar{\mathbf f}} \sim F(N, T-N-L),
+\end{equation}
+gives << num(t.grs.GRS, 2) >> ($p$ = << pv(t.grs.p) >>; mean $|\hat\alpha|$ = << pct(t.grs.mean_abs_alpha_annual, 2) >> a year).<% if t.grs.p < 0.05 %> The model does not fully price the ETFs, so setting alphas to zero is a conservative prior, not an equilibrium claim.<% endif %>
+
+%=====================================================================================================
+\section{Optimizers}
+All portfolios are long-only and fully invested. Each pays a turnover penalty $c\lVert\mathbf w - \mathbf w_0\rVert_1$ ($c$ = << E.costs.turnover_penalty * 1e4 >> bps) against the drifted current weights $\mathbf w_0$, and must satisfy the constraint set $\mathcal C$ of Section~\ref{sec:constraints}. Problems are solved with Clarabel through \texttt{cvxpy}. If a problem is infeasible, constraint families are relaxed in the order factor, sector, geography, turnover; no relaxations were needed in this run.
+
+\textbf{Mean-CVaR} \citep{rockafellar2000}. With probability-weighted scenarios,
+\begin{equation}
+  \max_{\mathbf w\in\mathcal C,\,\zeta,\,\mathbf u\ge 0}\ \boldsymbol\mu^\top\mathbf w - \lambda\Bigl(\zeta + \frac{1}{1-\alpha}\sum_s \pi_s u_s\Bigr) - c\lVert\mathbf w-\mathbf w_0\rVert_1
+  \quad\text{s.t.}\quad u_s \ge -\mathbf r_s^\top\mathbf w - \zeta .
+\end{equation}
+At the optimum, $\zeta$ is the $\alpha$-VaR and the bracket is the CVaR; a unit test checks the LP value against the empirical tail mean. Grid: $(\lambda,\alpha) \in \{(2,0.95),(5,0.95),(5,0.975)\}$.
+
+\textbf{Robust MVO} \citep{goldfarb2003,ceria2006}. The worst case of $\boldsymbol\mu^\top\mathbf w$ over the ellipsoid $\{\boldsymbol\mu' : (\boldsymbol\mu'-\boldsymbol\mu)^\top\Omega^{-1}(\boldsymbol\mu'-\boldsymbol\mu)\le\kappa^2\}$ is $\boldsymbol\mu^\top\mathbf w - \kappa\lVert\Omega^{1/2}\mathbf w\rVert_2$, giving the second-order cone program
+\begin{equation}
+  \max_{\mathbf w\in\mathcal C}\ \boldsymbol\mu^\top\mathbf w - \kappa\lVert\Omega^{1/2}\mathbf w\rVert_2 - \frac{\gamma}{2}\mathbf w^\top\Sigma\mathbf w - c\lVert\mathbf w-\mathbf w_0\rVert_1 .
+\end{equation}
+It addresses the error-maximisation problem of plain mean--variance optimisation \citep{markowitz1952,michaud1989}. Grid: $(\kappa,\gamma)\in\{(0.5,4),(1.5,4),(1,8)\}$. A unit test confirms that $\kappa=0$ recovers mean--variance.
+
+\textbf{Risk budgeting} \citep{maillard2010,spinu2013}. Budgets $b_i$ are set by asset class and split equally within each class. The convex program
+\begin{equation}
+  \mathbf y^* = \arg\min_{\mathbf y>0}\ \tfrac12\mathbf y^\top\Sigma\mathbf y - \sum_i b_i\log y_i, \qquad \mathbf w_{\mathrm{rb}} = \mathbf y^*/\mathbf 1^\top\mathbf y^*
+\end{equation}
+gives risk contributions $w_i(\Sigma\mathbf w)_i \propto b_i$. Because the budget portfolio need not satisfy $\mathcal C$, it is projected in the $\Sigma$-norm: $\min_{\mathbf w\in\mathcal C}(\mathbf w-\mathbf w_{\mathrm{rb}})^\top\Sigma(\mathbf w-\mathbf w_{\mathrm{rb}}) + c\lVert\mathbf w-\mathbf w_0\rVert_1$. There are two variants: static budgets (equity 70\%, FI 20\%, alternatives 10\% of risk) and regime-specific budgets. This optimizer uses no expected returns.
+
+%=====================================================================================================
+\section{Constraint design}\label{sec:constraints}
+The base set $\mathcal C$ encodes a growth (about 80/20) mandate:
+\begin{itemize}
+  \item asset-class bands of equity << pct(bands.equity[0], 0) >>--<< pct(bands.equity[1], 0) >>, fixed income << pct(bands.fi[0], 0) >>--<< pct(bands.fi[1], 0) >> and alternatives << pct(bands.alt[0], 0) >>--<< pct(bands.alt[1], 0) >>;
+  \item a maximum of 15\% per ETF (35\% for the broad core SPY and EFA);
+  \item a fixed-income duration band of $2\sum_{i\in FI}w_i \le \sum_{i\in FI}D_iw_i \le 9\sum_{i\in FI}w_i$, and credit (LQD, HYG, EMB) of at most 15\%;
+  \item one-way turnover of at most << pct(E.costs.max_turnover / 2, 0) >> a month.
+\end{itemize}
+Five further profiles add tilts:
+\begin{itemize}
+  \item \texttt{sector}: regime-specific caps on cyclical sectors and floors on defensive ones;
+  \item \texttt{factor}: a regime band for the portfolio's equity market beta $\sum_i w_i(\beta_{i,\textsc{mkt}}+\beta_{i,\textsc{xus}})$, plus non-negative momentum (Goldilocks), value (Expansion) or profitability (slowdowns and Contraction) loadings;
+  \item \texttt{geo\_acwi} and \texttt{geo\_home}: regional shares of the equity sleeve, $l_r\sum_{i\in Eq}w_i \le \sum_{i\in r}w_i \le u_r\sum_{i\in Eq}w_i$, either close to global market weights or with a Canadian home bias;
+  \item \texttt{full}: sector, factor and ACWI geography together, plus regime credit caps and a TIPS floor.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\caption{Regime-specific tilts used by the \texttt{sector}, \texttt{factor} and \texttt{full} profiles.}
+\begin{tabular}{lcccccc}\toprule Regime & Equity beta band & Cyclicals max & Defensives min & Factor floors & Credit max & TIPS min\\ \midrule
+<< tilt_rows >>
+\bottomrule\end{tabular}\end{table}
+
+%=====================================================================================================
+\section{Validation methodology}\label{sec:sel}
+Each of the << n_configs >> configurations (three optimizers with three or two hyper-parameter settings, six constraint profiles, and three regime sources: HMM, rules and static) is run month by month from << r.data.validation[0] >>. At each month-end $T$ it uses only data available at $T$, trades from the drifted weights, and pays 5~bps (US) or 10~bps (TSX) per unit traded. Selection uses validation months only.
+\begin{enumerate}
+  \item For each regime $k$, every configuration is scored by its annualised Sortino ratio on validation months whose point-in-time label at the rebalance was $k$. The standard error comes from a stationary bootstrap \citep{politis1994}.
+  \item \textbf{One-standard-error rule.} Among configurations within one standard error of the best, choose the least constrained, then the highest score.
+  \item Regimes with fewer than << E.min_regime_months >> validation months fall back to the best configuration over all validation months.
+\end{enumerate}
+The regime model trades the selected configuration of whichever regime is current. Comparators are:
+\begin{itemize}
+  \item the best single regime-aware configuration;
+  \item the best static configuration, which isolates the value of regime information;
+  \item SPY, an 80/20 SPY/IEF blend rebalanced monthly, and an equal-weight portfolio of all eligible ETFs.
+\end{itemize}
+
+\textbf{Inference.}
+\begin{itemize}
+  \item \emph{Sharpe differences} are tested with the HAC method of \citet{ledoit2008}. For $\mathbf v=(\mu_x,\mu_y,\gamma_x,\gamma_y)$, the first and second moments, $\Delta = f(\mathbf v) = \mu_x/\sqrt{\gamma_x-\mu_x^2}-\mu_y/\sqrt{\gamma_y-\mu_y^2}$ and $\widehat{\mathrm{se}}(\Delta)=\sqrt{\nabla f^\top\hat\Psi\nabla f/T}$, where $\hat\Psi$ is the Newey--West long-run covariance of $(x,y,x^2,y^2)$.
+  \item \emph{Probabilistic Sharpe ratio} \citep{bailey2012}: $\mathrm{PSR}(SR^*)=\Phi\bigl((\widehat{SR}-SR^*)\sqrt{n-1}/\sqrt{1-\hat\gamma_3\widehat{SR}+\tfrac{\hat\gamma_4-1}{4}\widehat{SR}^2}\bigr)$.
+  \item \emph{Deflated Sharpe ratio} \citep{bailey2014}: the PSR evaluated at the expected maximum Sharpe of $N$ = << t.dsr.n_trials >> trials, $SR^*=\sqrt{V}\,[(1-\gamma)\Phi^{-1}(1-1/N)+\gamma\Phi^{-1}(1-1/(Ne))]$, where $V$ is the cross-sectional variance of validation Sharpe ratios and $\gamma$ is Euler's constant.
+  \item \emph{Probability of backtest overfitting} \citep{bailey2017}, by combinatorially symmetric cross-validation over all $\binom{16}{8}$ = << t.pbo.total_splits >> splits of the validation months.
+  \item \emph{Bootstrap intervals}: 95\% stationary-bootstrap intervals (mean block 6 months) for Sharpe ratios and CAGR.
+\end{itemize}
+
+%=====================================================================================================
+<% if NW %>
+\section{Nested walk-forward: four models against 80/20}\label{sec:nested}
+\subsection{Design}
+Earlier versions chose settings on 2006--2017 and tested them once on 2018--2026. Because version 2 was designed after the first holdout had been seen, those years were no longer clean. This version removes selection look-ahead from every strategy:
+\begin{enumerate}
+  \item The << n_configs >> optimizer configurations, the ETF screen variants and the stock screen variants are each simulated month by month with point-in-time data, as before.
+  \item On 1 January of each year $Y \geq << NW.first_year >>$, the selection rules of Section~\ref{sec:sel} are applied to the months before $Y$ only (an expanding window from 2006). The choices are held for year $Y$.
+  \item The returns of each strategy for year $Y$ are those of its year-$Y$ choices. Walk-forward results cover << NW.periods.walk_forward[0][:7] >> to << NW.periods.walk_forward[1][:7] >>; the last two calendar years (<< NW.periods.final_test[0][:7] >> to << NW.periods.final_test[1][:7] >>) are reported separately as the final test.
+\end{enumerate}
+A one- or two-year training window was considered and rejected: regimes last about two years, so most regimes would have no training months and the per-regime choice would be arbitrary.
+
+\subsection{Screen + regime-aware optimizer}
+At each month-end $T$, using only data available at $T$:
+\begin{enumerate}
+  \item \textbf{Regime.} The filtered HMM label at $T$ (Section~\ref{sec:sel}).
+  \item \textbf{Universe.} S\&P 500 members at $T$ (point-in-time membership from the fja05680/sp500 dataset, MIT licence, with Wikipedia's change log for later changes) with prices, two years of weekly returns and a market cap; keep the largest << NW.screen.size >>. Market cap is the raw close times common shares outstanding from the latest quarterly balance sheet at least 60 days old; for companies without balance sheets it is estimated from three-month average dollar volume scaled by that month's median cap-to-volume ratio.
+  \item \textbf{Screen.} OLS loadings $\hat\beta_i$ of the last 104 weekly excess returns on the Fama--French five factors and momentum; score $S_i = \sum_f w_{k,f}\, z(\hat\beta_{i,f})$ with the regime's profile $w_{k,f}$ (Table~\ref{tab:profiles}), fixed in advance from published evidence: momentum is excluded in Contraction because it crashes in rebounds \citep{daniel2016}; quality and low beta are defensive \citep{asness2019,frazzini2014}. Keep the top << NW.screen.n >>. The screen settings (<< NW.screen.n >> of the largest << NW.screen.size >>) were specified in advance, not tuned.
+  \item \textbf{Estimates.} The regime-conditional factor model of Section~\ref{sec:fm} for the << NW.screen.n >> stocks and the fixed-income and alternative ETFs, with the screen score added to expected returns as a forecast, $\alpha_i = \mathrm{IC}\cdot\sigma_{\varepsilon,i}\cdot z(S_i)$ with $\mathrm{IC}=<< NW.screen.alpha_ic >>$ \citep[the ``fundamental law'' scaling of][]{grinold2000}, also added to every scenario used by Mean-CVaR.
+  \item \textbf{Optimizer.} All << n_configs // 3 >> optimizer settings are simulated on these assets. Each January the setting for each regime is chosen, by the rules of Section~\ref{sec:sel}, from the earlier months of \emph{this} screened-stock grid, not from the ETF results. Constraints: the regime's profile, asset-class bands, at most 5\% per stock, bond duration and credit limits. Monthly rebalancing; 10~bp per unit traded on stocks, 5~bp on ETFs.
+\end{enumerate}
+\begin{table}[H]\centering\small\caption{Factor profile weights $w_{k,f}$ by regime (blank = 0).}\label{tab:profiles}
+\begin{tabular}{lrrrrrr}\toprule Regime & MKT & SMB & HML & RMW & CMA & MOM\\ \midrule
+<< NW.prof_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\textbf{Data coverage and survivorship.} Membership is point-in-time, but Alpha Vantage has no prices for some companies that failed or were acquired before its records (Table~\ref{tab:coverage}): << NW.cov_first.with_prices >> of << NW.cov_first.members >> members are priced in << NW.cov_first.year >>, << NW.cov_last.with_prices >> of << NW.cov_last.members >> in << NW.cov_last.year >>. Missing names are disproportionately the worst performers, so stock strategies are biased upward, most in the early years. As a check, an equal-weight 80/20 portfolio of every priced member (same gaps) returned << pct(NW.control.walk_forward.cagr) >> a year in the walk-forward (Sharpe << num(NW.control.walk_forward.sharpe) >>), against << pct(NW.m_wf['80/20 SPY/IEF'].cagr) >> for 80/20: the data gaps alone add a little to stock-based returns. Symbols whose price history starts more than 60 days after their membership began are dropped entirely, which guards against recycled tickers.
+\begin{table}[H]\centering\small\caption{Point-in-time S\&P 500 coverage at each year-end.}\label{tab:coverage}
+\begin{tabular}{rrrrr}\toprule Year & Members & With prices & Coverage & With reported shares\\ \midrule
+<< NW.cov_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\subsection{Results}
+\begin{table}[H]\centering\small\caption{Walk-forward, << NW.periods.walk_forward[0][:7] >> to << NW.periods.walk_forward[1][:7] >>. $\Delta SR$: annualised Sharpe difference with 80/20, Ledoit--Wolf HAC test.}
+\begin{tabular}{lrrrrrr}\toprule Strategy & CAGR & Vol & Sharpe & Max DD & $\Delta SR$ & $p$\\ \midrule
+<< NW.rows_wf >>
+\bottomrule\end{tabular}\end{table}
+\begin{table}[H]\centering\small\caption{Final test, << NW.periods.final_test[0][:7] >> to << NW.periods.final_test[1][:7] >> (<< NW.n_ft >> months).}
+\begin{tabular}{lrrrrrr}\toprule Strategy & CAGR & Vol & Sharpe & Max DD & $\Delta SR$ & $p$\\ \midrule
+<< NW.rows_ft >>
+\bottomrule\end{tabular}\end{table}
+\textbf{The allocation step.} Choosing each regime's optimizer on the screened stocks (rather than reusing the ETF choice) and giving the optimizer the screen score as a forecast keeps the screen's ranking in the weights. Stocks averaged << pct(NW.eq_share, 0) >> of the portfolio. Today (<< NW.live.asOf >>, << esc(NW.live.regime) >>) the screen + regime-aware portfolio holds << NW.live_n >> positions, weighted by << esc(NW.live.optimizer) >>; the live screen also includes large TSX companies, which are not in the backtest because no point-in-time TSX membership is available.
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figures/nested.pdf}\caption{Growth of \$1, walk-forward years (left) and final test (right), net of costs.}\end{figure}
+Over all << NW.n_trials >> configurations tried in this study (optimizer grids, ETF screen and stock screen), the deflated Sharpe ratio, the probability that each strategy's out-of-sample Sharpe exceeds zero after that many trials, is <% for k, v in NW.dsr.items() %><< esc(k) >> << num(v, 2) >><% if not loop.last %>, <% endif %><% endfor %>. A high DSR says a strategy earned a positive risk-adjusted return; it does not say it beat 80/20, which the $\Delta SR$ tests address.
+
+{\scriptsize
+\begin{longtable}{lllll}
+\caption{Screen + regime-aware: optimizer chosen for each regime each January, from earlier months of the screened-stock grid only (CVaR = mean-CVaR, RMVO = robust mean-variance, ERC = risk budgeting; $^\dagger$ fallback to the best overall setting).}\\\toprule Year & Goldilocks & Expansion & Infl. slowdown & Contraction\\ \midrule\endfirsthead
+\toprule Year & Goldilocks & Expansion & Infl. slowdown & Contraction\\ \midrule\endhead
+<< NW.year_rows >>
+\bottomrule
+\end{longtable}}
+<% endif %>
+
+%=====================================================================================================
+\section{Original fixed-split evaluation (2006--2017 selection, 2018--2026 holdout)}
+\subsection{Per-regime selection (validation)}
+\begin{table}[H]\centering\scriptsize
+\caption{Configuration chosen for each regime by the one-standard-error rule (Sortino $\pm$ bootstrap SE), and the single best configuration by raw score.}\label{tab:sel}
+\begin{tabularx}{\linewidth}{lr>{\raggedright\arraybackslash}Xl>{\raggedright\arraybackslash}X}\toprule
+Regime & Months & Selected configuration & Sortino & Best raw (Sortino)\\ \midrule
+<< sel_rows >>
+\bottomrule\end{tabularx}\end{table}
+
+\textbf{Which optimizer and constraints?} Table~\ref{tab:ablation} averages validation and holdout Sharpe ratios across configurations by optimizer and by constraint profile. For the HMM, << N.best_opt_val >> scored highest in validation and << N.best_opt_hold >> in the holdout<% if N.best_opt_hold == 'Risk budgeting' %>, consistent with the view that estimation-light optimizers generalise better<% endif %>. Among constraint profiles, \texttt{<< esc(N.best_prof_val) >>} had the highest average validation Sharpe and \texttt{<< esc(N.best_prof_hold) >>} the highest holdout Sharpe; \texttt{<< esc(N.worst_prof_val) >>} had the lowest validation Sharpe. The spread across profiles (<< num(N.prof_spread_val, 2) >> in validation, << num(N.prof_spread_hold, 2) >> in the holdout) is small relative to the sampling error of a Sharpe ratio over these horizons (about 0.3). The rank correlation of validation and holdout Sharpe across all << n_configs >> configurations is << num(corr_vh, 2) >> (Figure~\ref{fig:grid}): the validation ranking carries little information about the holdout ranking.
+
+\begin{table}[H]\centering\small
+\caption{Mean Sharpe ratio across configurations, validation (V) and holdout (H).}\label{tab:ablation}
+\begin{tabular}{lrrrrrr}\toprule & \multicolumn{2}{c}{HMM} & \multicolumn{2}{c}{Rules} & \multicolumn{2}{c}{Static}\\ & V & H & V & H & V & H\\ \midrule
+<< abl_opt_rows >>
+\midrule
+<< abl_prof_rows >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.6\linewidth]{figures/grid_scatter.pdf}
+\caption{Validation versus holdout Sharpe ratio for all << n_configs >> configurations.}\label{fig:grid}\end{figure}
+
+\subsection{Performance}
+\begin{table}[H]\centering\scriptsize
+\caption{Validation period, << r.data.validation[0] >> to << r.data.validation[1] >>. The Sharpe column shows a 95\% bootstrap interval. Alpha is against SPY; stars give the Newey--West $t$-test significance at 10/5/1\%.}
+\begin{tabular}{lrrlrrrrrr}\toprule Strategy & CAGR & Vol & Sharpe [95\% CI] & Sortino & Max DD & CVaR$_{95}$ (m) & Turnover & Beta & Alpha\\ \midrule
+<< perf_val >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{table}[H]\centering\scriptsize
+\caption{\textbf{Holdout (forward test)}, << r.data.holdout[0] >> to << r.data.holdout[1] >>, evaluated once with the frozen selection.}\label{tab:holdout}
+\begin{tabular}{lrrlrrrrrr}\toprule Strategy & CAGR & Vol & Sharpe [95\% CI] & Sortino & Max DD & CVaR$_{95}$ (m) & Turnover & Beta & Alpha\\ \midrule
+<< perf_hold >>
+\bottomrule\end{tabular}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/performance.pdf}
+\caption{Growth of \$1 and drawdowns. The dotted line marks the start of the holdout.}\label{fig:perf}\end{figure}
+
+\subsection{Is the difference significant?}
+\begin{table}[H]\centering\small
+\caption{Ledoit--Wolf HAC tests of the annualised Sharpe-ratio difference, regime model (HMM) minus comparator.}
+\begin{tabular}{lrrrr}\toprule Comparator & $\Delta SR$ (ann.) & SE & $z$ & $p$\\ \midrule
+\multicolumn{5}{l}{\emph{Holdout}}\\
+<< tests_hold >>
+\midrule\multicolumn{5}{l}{\emph{Validation}}\\
+<< tests_val >>
+\bottomrule\end{tabular}\end{table}
+
+\textbf{Overfitting.} Over << t.dsr.n_trials >> trials the expected maximum per-month Sharpe under no skill is << num(t.dsr.validation.sr_star, 3) >>. The regime model's Deflated Sharpe Ratio is << num(t.dsr.validation.dsr, 3) >> in validation and << num(t.dsr.holdout.dsr, 3) >> in the holdout. The PBO over the validation grid is << num(t.pbo.pbo, 2) >> (median logit << num(t.pbo.median_logit, 2) >>): the in-sample winner ranks below the median out of sample in about << pct(t.pbo.pbo, 0) >> of splits.
+
+\subsection{Risk-model backtest}
+For each month the HMM strategy's ex-ante 95\% VaR and expected shortfall come from its scenario distribution, and realised returns are compared with them. The model recorded << rm.kupiec.exceedances >> VaR exceedances in << rm.months >> months against << num(rm.kupiec.expected, 1) >> expected.
+\begin{itemize}
+  \item \emph{Kupiec} \citep{kupiec1995} proportion of failures: LR = << num(rm.kupiec.LR, 2) >>, $p$ = << pv(rm.kupiec.p) >>.
+  \item \emph{Christoffersen} \citep{christoffersen1998}: independence LR = << num(rm.christoffersen.LR_ind, 2) >> ($p$ = << pv(rm.christoffersen.p_ind) >>); conditional coverage LR = << num(rm.christoffersen.LR_cc, 2) >> ($p$ = << pv(rm.christoffersen.p_cc) >>).
+  \item \emph{Acerbi--Sz\'ekely} \citep{acerbi2014}: $Z_2 = \sum_t X_tI_t/(T(1-\alpha)\mathrm{ES}_t)+1$ = << num(rm.acerbi_szekely.Z2, 3) >>, simulated $p$ = << pv(rm.acerbi_szekely.p) >>.
+\end{itemize}
+<% if rm.kupiec.p < 0.05 or rm.acerbi_szekely.p < 0.05 %>The scenario model \textbf{understates tail risk}: realised losses breach VaR more often, and by more, than predicted. Normal idiosyncratic noise and factor scenarios that exclude pre-1990 crises are the likely causes; both are listed as next steps.<% else %>The scenario model's VaR and ES are not rejected.<% endif %>
+
+\subsection{Crisis replays}
+Using daily returns of the monthly-rebalanced portfolios, Table~\ref{tab:stress} replays each event in the shared Portfolio Lab catalogue that falls inside the backtest. Windows run from the S\&P 500 peak to its trough, or from the last close before the event.
+
+{\small
+\begin{longtable}{lrrrrr}
+\caption{Total return over each event window.}\label{tab:stress}\\
+\toprule Event & Regime screen & Regime optimizer & Best static & 80/20 & S\&P 500\\ \midrule\endfirsthead
+\toprule Event & Regime screen & Regime optimizer & Best static & 80/20 & S\&P 500\\ \midrule\endhead
+<< stress_rows >>
+\bottomrule
+\end{longtable}}
+
+\subsection{Robustness}
+The frozen selection is re-simulated under perturbations. The validation-start rows re-score the same strategy on shorter validation windows.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrr}\toprule Variant & Val.\ Sharpe & Val.\ CAGR & Holdout Sharpe & Holdout CAGR & Turnover\\ \midrule
+<< rob_rows >>
+\bottomrule\end{tabular}\end{table}
+
+%=====================================================================================================
+\section{Regime-aware screening}\label{sec:screen}
+\textbf{Signals.} At each month-end $T$, for every eligible equity ETF (sectors, styles, broad and country funds):
+\begin{equation}
+  \text{mom}^{12-1} = \frac{P_{T-1}}{P_{T-12}}-1,\quad \text{mom}^{6-1} = \frac{P_{T-1}}{P_{T-6}}-1,\quad \text{lowvol} = -\hat\sigma_{52w},\quad \text{trend} = \frac{P_T}{\tfrac{1}{10}\sum_{j=0}^{9}P_{T-j}}-1,
+\end{equation}
+plus the factor model's regime-conditional expected return $\mu_i$ and the value (\textsc{hml}) and quality (\textsc{rmw}) loadings. Each signal is z-scored across the eligible ETFs and winsorised at $\pm3$.
+
+\textbf{Regime-aware weights.} The information coefficient of signal $s$ in month $t$ is the rank correlation of its z-scores with next month's returns, $\mathrm{IC}_{s,t} = \rho_{\text{Spearman}}(z_{s,t}, r_{t+1})$. At $T$, using only months $t<T$, the IC in the current regime $k$ is shrunk toward the all-month mean with a 24-month prior, and negative ICs get no weight:
+\begin{equation}
+  \overline{\mathrm{IC}}_{s,k} = \frac{n_k\,\mathrm{IC}_{s,k} + 24\,\mathrm{IC}_s}{n_k + 24}, \qquad w_s = \frac{\max(\overline{\mathrm{IC}}_{s,k},0)}{\sum_j\max(\overline{\mathrm{IC}}_{j,k},0)}, \qquad \text{score}_i = \sum_s w_s z_{s,i}.
+\end{equation}
+The static version uses $\mathrm{IC}_s$ only, and the momentum version uses $\text{mom}^{12-1}$ alone. The top $K$ equity ETFs (equal or inverse-volatility weights) take the equity share (80\%, or 85/85/80/75\% by regime) and the top two fixed-income ETFs, chosen the same way, take the rest. The grid of << SC.n_grid >> configurations ($K\in\{3,5,8\}$, two weightings, three signal sets, two equity rules) is run walk-forward with the same costs, and selected on validation with the one-standard-error rule.
+
+\textbf{Do signals work differently by regime?} Table~\ref{tab:screenic} reports mean ICs (Newey--West $t$ in parentheses) by regime and Welch's test that they are equal across regimes. << SC.ic_sig_regime >> of 7 signals show a significant regime difference at 5\%; the average quality IC is the strongest overall.
+
+{\scriptsize
+\begin{longtable}{llllllr}
+\caption{Information coefficients of the equity screening signals, 2001--2026 (mean, Newey--West $t$).}\label{tab:screenic}\\
+\toprule Signal & All months & Goldilocks & Expansion & Infl.\ slowdown & Contraction & Welch $p$\\ \midrule\endfirsthead
+\toprule Signal & All months & Goldilocks & Expansion & Infl.\ slowdown & Contraction & Welch $p$\\ \midrule\endhead
+<< SC.ic_rows >>
+\bottomrule
+\end{longtable}}
+
+\textbf{Results.} The selected screen is << SC.pick >> (the best raw validation score was << SC.best_raw >>). In validation it returned << pct(SC.sv.cagr) >> a year (Sharpe << num(SC.sv.sharpe) >>); in the 2018--2026 holdout << pct(SC.sh.cagr) >> (Sharpe << num(SC.sh.sharpe) >>, maximum drawdown << pct(SC.sh.max_drawdown) >>, turnover << pct(SC.sh.turnover_annual, 0) >> a year). Averaged over the grid, momentum-only configurations had holdout Sharpe << num(SC.by_signal.momentum.hold) >>, static-IC << num(SC.by_signal.static.hold) >> and regime-IC << num(SC.by_signal.regime.hold) >>. Validation and holdout Sharpe ratios across the screen grid correlate at << num(SC.corr, 2) >>; the probability of backtest overfitting is << num(SC.pbo.pbo, 2) >>, and over all << SC.n_trials >> trials in this study the Deflated Sharpe Ratio of the selected screen is << num(SC.dsr.validation.dsr, 2) >> in validation and << num(SC.dsr.holdout.dsr, 2) >> in the holdout.
+
+\begin{table}[H]\centering\small
+\caption{Ledoit--Wolf tests of the annualised Sharpe-ratio difference, regime screen minus comparator, 2018--2026.}
+\begin{tabular}{lrrr}\toprule Comparator & $\Delta SR$ (ann.) & SE & $p$\\ \midrule
+<< SC.test_rows >>
+\bottomrule\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/screen.pdf}\caption{Regime screen, regime optimizer, S\&P 500 and 80/20, from January 2018.}\end{figure}
+
+\textbf{Live use.} The Stock filter applies the same composite to S\&P 500 stocks with the current regime's weights (momentum, low volatility, trend, the regime model's expected return, value and quality loadings). Weights were learned on ETFs, so applying them to single stocks is an extrapolation that the paper track will test.
+
+%=====================================================================================================
+\section{Version history}\label{sec:versions}
+<% if v1 %>
+Version 1 (run \texttt{<< esc(v1.run_id) >>}, config \texttt{<< v1.hash >>}) was the pre-registered specification: equity << pct(v1.bands.equity[0], 0) >>--<< pct(v1.bands.equity[1], 0) >>, one ten-factor model for every asset. Its forward test showed the optimizers parked equity near the band floor. Version 2 centres the bands on the 80/20 mandate, gives each asset class its own factor set and adds the regime screen. Because v2 was designed after v1's 2018--2026 results were known, those years are not out of sample for v2; the paper track from << cur.as_of >> is.
+\begin{table}[H]\centering\small
+\caption{Holdout (2018--2026) results by version.}
+\begin{tabular}{llrrrr}\toprule Version & Strategy & CAGR & Vol & Sharpe & Max DD\\ \midrule
+<< v1.rows >>
+\bottomrule\end{tabular}\end{table}
+<% else %>
+Version 1 results are not available in this build.
+<% endif %>
+
+
+%=====================================================================================================
+\section{Current regime and research portfolio}
+As of << cur.as_of >>, the filtered regime is \textbf{<< esc(cur.regime) >>} (probabilities: <% for k in regimes %><< esc(k) >> << pct(cur.regime_probs[k], 0) >><% if not loop.last %>, <% endif %><% endfor %>). The composites are growth << num(cur.composites.growth, 2, True) >>, inflation << num(cur.composites.inflation, 2, True) >> and stress << num(cur.composites.stress, 2, True) >>. The selected configuration for this regime is << cfg(cur.config) >>. Its ex-ante monthly volatility is << pct(cur.ex_ante.vol, 2) >> and its 95\% CVaR << pct(cur.ex_ante.cvar95, 2) >>. Portfolio factor loadings are market << num(betas.MKT, 2) >>, international << num(betas.XUS, 2) >>, size << num(betas.SMB, 2) >>, value << num(betas.HML, 2) >>, profitability << num(betas.RMW, 2) >>, momentum << num(betas.MOM, 2) >>, term << num(betas.TERM, 2) >> and credit << num(betas.DEF, 2) >>. \textbf{This is a research portfolio. It is not a recommendation and is not booked into fund holdings.} It is the first entry in the paper track.
+
+\begin{figure}[H]\centering\includegraphics[width=0.7\linewidth]{figures/current_weights.pdf}\caption{Research portfolio weights, << cur.as_of >>.}\end{figure}
+{\small
+\begin{longtable}{lllll}
+\caption{Research portfolio.}\\\toprule Ticker & Name & Class & Group & Weight\\ \midrule\endfirsthead
+\toprule Ticker & Name & Class & Group & Weight\\ \midrule\endhead
+<< cur_rows >>
+\bottomrule
+\end{longtable}}
+
+%=====================================================================================================
+\section{Limitations and next steps}\label{sec:limits}
+\begin{enumerate}
+  \item \textbf{Specification after the fact.} Version 2 (bands, factor sets, screen) was designed after the first forward test had been seen. The nested walk-forward removes selection look-ahead, but the strategy set, the stock-screen profiles and the final-test window were still designed by people who had seen 2006--2026. Only the paper track is fully clean.
+  \item \textbf{Survivorship in the stock universe.} Some past S\&P 500 members have no price data (Table~\ref{tab:coverage}), so stock-strategy returns are biased upward, most before 2012. A licensed point-in-time database (CRSP or similar) would remove this.
+  \item \textbf{Equity mix.} Even at 80/20 risk, the optimizer's diversified sector, style and international mix lagged the cap-weighted S\&P 500 in 2018--2026. A cap-weighted core with regime-driven tilts around it is the natural next design.
+  \item \textbf{Regimes inform risk, not returns.} Use regime probabilities for the covariance and scenario mixture, and keep long-run (unconditional) return assumptions.
+  \item \textbf{Tail risk is understated.} Replace normal idiosyncratic noise with bootstrapped residuals and extend factor scenarios before 1990, imputing the international factor.
+  \item \textbf{Data vintages.} Macro data are latest-vintage. ALFRED first-release data would remove revision bias, which matters most for industrial production and the CFNAI.
+  \item \textbf{Survivorship and short histories.} The universe consists of ETFs that exist today; several (factor ETFs, XLC, XLRE, BNDX, DBMF) enter only late in the sample.
+  \item \textbf{Label stability.} An adjusted Rand index of about << num(ari_mean, 2) >> across refits means regime boundaries move. Statistical jump models or a sticky HMM may give more stable regimes.
+  \item \textbf{Multiple testing.} << t.dsr.n_trials >> configurations were tried. The DSR and PBO above account for this, and they argue for treating validation results with caution.
+\end{enumerate}
+
+\section*{Reproducibility}
+Run \texttt{<< esc(r.run_id) >>}, configuration hash \texttt{<< r.config_hash >>}, source revision \texttt{<< esc(r.git_sha) >>}, random seed << E.seed >>. Command: \texttt{python -m regime\_allocation.pipeline \&\& python -m regime\_allocation.report}. Unit tests (\texttt{pytest}) cover constraint feasibility, the CVaR linear program, the robust MVO limit, filter causality and every statistical test against reference implementations.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{All configurations}
+{\scriptsize
+\begin{longtable}{llrrr}
+\caption{Validation and holdout Sharpe ratio, and validation volatility, for every configuration.}\\
+\toprule Source & Configuration & Val.\ Sharpe & Holdout Sharpe & Val.\ vol\\ \midrule\endfirsthead
+\toprule Source & Configuration & Val.\ Sharpe & Holdout Sharpe & Val.\ vol\\ \midrule\endhead
+<< grid_rows >>
+\bottomrule
+\end{longtable}}
+\end{document}

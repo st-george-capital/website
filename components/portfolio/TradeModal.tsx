@@ -22,6 +22,12 @@ const MODE_DESCRIPTIONS: Record<TradeMode, string> = {
   IMPORT: 'Import an existing position without affecting cash. Use this to set up your portfolio with positions acquired outside this system.',
 };
 
+// One key per trade ticket: if the same ticket is submitted twice, the server books it once.
+const newTicketKey = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
 export function TradeModal({
   isOpen,
   onClose,
@@ -32,6 +38,7 @@ export function TradeModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<TradeMode>('BUY');
+  const [ticketKey, setTicketKey] = useState(newTicketKey);
   const [formData, setFormData] = useState({
     ticker: '',
     quantity: '',
@@ -104,6 +111,7 @@ export function TradeModal({
             region: formData.region || null,
             strategyTag: formData.strategyTag || null,
             notes: formData.notes || null,
+            idempotencyKey: ticketKey,
           }),
         });
 
@@ -125,6 +133,7 @@ export function TradeModal({
   const handleClose = () => {
     onClose();
     setError(null);
+    setTicketKey(newTicketKey());
     setFormData({
       ticker: '',
       quantity: '',
